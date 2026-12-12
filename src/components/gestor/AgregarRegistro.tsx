@@ -605,6 +605,20 @@ function FormVenta({ clienteVisible, ...props }: PropsForm & { clienteVisible: b
                 un producto, se suma a su cantidad.
               </p>
             )}
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="text-sm text-muted-foreground">O elígelo de la lista:</span>
+              <div className="min-w-[14rem] flex-1">
+                <SelectorProducto
+                  etiqueta="Elegir producto de la lista"
+                  valor=""
+                  lista={lista}
+                  onCambio={(id) => {
+                    const p = lista.find((x) => String(x.id) === id);
+                    if (p) agregar(p);
+                  }}
+                />
+              </div>
+            </div>
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-border">

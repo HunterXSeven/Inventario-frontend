@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cerrarSesion } from "@/lib/auth";
@@ -239,7 +239,8 @@ describe("Agregar registros", () => {
 
     const buscador = await screen.findByRole("combobox", { name: "Buscar producto" });
     fireEvent.change(buscador, { target: { value: "cem" } });
-    fireEvent.mouseDown(await screen.findByRole("option", { name: /Cemento/ }));
+    const sugerencias = await screen.findByRole("listbox", { name: "Productos encontrados" });
+    fireEvent.mouseDown(within(sugerencias).getByRole("option", { name: /Cemento/ }));
     fireEvent.change(screen.getByLabelText("Cantidad de Cemento"), { target: { value: "2" } });
     expect(screen.getAllByText("S/ 20.00").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Registrar venta" }));
