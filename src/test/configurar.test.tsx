@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cerrarSesion } from "@/lib/auth";
-import { abrir } from "@/test/ayudas";
+import { abrir, abrirPanel } from "@/test/ayudas";
 
 interface ModuloFalso {
   idmodulo: number;
@@ -222,7 +222,7 @@ const fila = (nombre: string) => screen.getByText(nombre, { selector: "p" }).clo
 
 async function irAConfigurar() {
   window.localStorage.setItem("cuadrastock:token", "T");
-  abrir("/panel");
+  await abrirPanel();
   await screen.findByRole("heading", { name: "Productos" });
   fireEvent.click(screen.getByRole("button", { name: /Configurar/ }));
   await screen.findByRole("heading", { name: "Módulos" });
@@ -324,7 +324,7 @@ describe("Configurar · módulos", () => {
 
     fireEvent.click(within(fila("Clientes")).getByTitle("Eliminar módulo"));
     expect(llamadas.some((l) => l.clave.startsWith("DELETE"))).toBe(false); // aún no
-    fireEvent.click(screen.getByRole("button", { name: "No" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
     expect(llamadas.some((l) => l.clave.startsWith("DELETE"))).toBe(false);
 
     fireEvent.click(within(fila("Clientes")).getByTitle("Eliminar módulo"));

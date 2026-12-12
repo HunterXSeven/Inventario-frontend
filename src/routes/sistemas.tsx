@@ -19,6 +19,7 @@ import {
 } from "@/lib/auth";
 import { BotonIcono } from "@/components/gestor/comunes";
 import { EditarSistema } from "@/components/sistemas/EditarSistema";
+import { VentanaConfirmar } from "@/components/gestor/Ventana";
 import type { NegocioGuardado } from "@/lib/auth";
 import { textoSobre } from "@/lib/colores";
 
@@ -107,40 +108,31 @@ function TarjetaSistema({
       </button>
 
       <div className="flex items-center justify-end gap-2 border-t border-border px-4 py-2.5">
-        {confirmando ? (
-          <>
-            <span className="mr-auto text-sm text-foreground">¿Eliminar {negocio.nombre}?</span>
-            <button
-              type="button"
-              onClick={onConfirmarEliminar}
-              className="rounded-full bg-destructive px-4 py-1.5 text-sm font-semibold text-white"
-            >
-              Sí, eliminar
-            </button>
-            <button
-              type="button"
-              onClick={onCancelarEliminar}
-              className="rounded-full border border-border px-4 py-1.5 text-sm font-semibold text-foreground"
-            >
-              No
-            </button>
-          </>
-        ) : (
-          <>
-            <BotonIcono titulo={`Editar ${negocio.nombre}`} onClick={onEditar} disabled={bloqueada}>
-              <Pencil className="size-4" />
-            </BotonIcono>
-            <BotonIcono
-              titulo={`Eliminar ${negocio.nombre}`}
-              peligro
-              onClick={onEliminar}
-              disabled={bloqueada}
-            >
-              <Trash2 className="size-4" />
-            </BotonIcono>
-          </>
-        )}
+        <>
+          <BotonIcono titulo={`Editar ${negocio.nombre}`} onClick={onEditar} disabled={bloqueada}>
+            <Pencil className="size-4" />
+          </BotonIcono>
+          <BotonIcono
+            titulo={`Eliminar ${negocio.nombre}`}
+            peligro
+            onClick={onEliminar}
+            disabled={bloqueada}
+          >
+            <Trash2 className="size-4" />
+          </BotonIcono>
+        </>
       </div>
+      {confirmando && (
+        <VentanaConfirmar
+          titulo={`Eliminar ${negocio.nombre}`}
+          ocupado={false}
+          onConfirmar={onConfirmarEliminar}
+          onCerrar={onCancelarEliminar}
+        >
+          ¿Eliminar el sistema <span className="font-semibold">{negocio.nombre}</span> con todos sus
+          módulos y registros? Esta acción no se puede deshacer.
+        </VentanaConfirmar>
+      )}
     </div>
   );
 }
@@ -188,6 +180,8 @@ function Sistemas() {
     }
     navigate({ to: "/panel" });
   };
+
+  const editando = sistemas?.find((s) => s.id === editandoId) ?? null;
 
   const eliminar = async (negocio: NegocioGuardado) => {
     setConfirmandoId(null);
@@ -305,36 +299,36 @@ function Sistemas() {
 
         {sistemas !== null && sistemas.length > 0 && (
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {sistemas.map((s) =>
-              editandoId === s.id ? (
-                <EditarSistema
-                  key={s.id}
-                  negocio={s}
-                  onCancelar={() => setEditandoId(null)}
-                  onListo={() => {
-                    setEditandoId(null);
-                    void cargar();
-                  }}
-                />
-              ) : (
-                <TarjetaSistema
-                  key={s.id}
-                  negocio={s}
-                  abriendo={abriendoId === s.id}
-                  bloqueada={abriendoId !== null}
-                  confirmando={confirmandoId === s.id}
-                  onAbrir={() => void abrir(s)}
-                  onEditar={() => {
-                    setConfirmandoId(null);
-                    setEditandoId(s.id);
-                  }}
-                  onEliminar={() => setConfirmandoId(s.id)}
-                  onConfirmarEliminar={() => void eliminar(s)}
-                  onCancelarEliminar={() => setConfirmandoId(null)}
-                />
-              ),
-            )}
+            {sistemas.map((s) => (
+              <TarjetaSistema
+                key={s.id}
+                negocio={s}
+                abriendo={abriendoId === s.id}
+                bloqueada={abriendoId !== null}
+                confirmando={confirmandoId === s.id}
+                onAbrir={() => void abrir(s)}
+                onEditar={() => {
+                  setConfirmandoId(null);
+                  setEditandoId(s.id);
+                }}
+                onEliminar={() => setConfirmandoId(s.id)}
+                onConfirmarEliminar={() => void eliminar(s)}
+                onCancelarEliminar={() => setConfirmandoId(null)}
+              />
+            ))}
           </div>
+        )}
+
+        {editando && (
+          <EditarSistema
+            key={editando.id}
+            negocio={editando}
+            onCancelar={() => setEditandoId(null)}
+            onListo={() => {
+              setEditandoId(null);
+              void cargar();
+            }}
+          />
         )}
       </main>
     </div>

@@ -32,6 +32,7 @@ import {
 import type { CampoConfig, DatosCampo } from "@/lib/configuracion";
 import { mensajeDeError } from "@/lib/gestor";
 import type { Modulo, TipoCampo } from "@/lib/gestor";
+import { Ventana, VentanaConfirmar } from "@/components/gestor/Ventana";
 import { AlertaError, BotonIcono, IconoModulo, claseInput } from "@/components/gestor/comunes";
 
 function IconoTipo({ tipo, className }: { tipo: TipoCampo; className?: string }) {
@@ -59,6 +60,7 @@ function FormularioCampo({
   datos,
   soloNombre,
   guardando,
+  error,
   onCambiar,
   onGuardar,
   onCancelar,
@@ -66,6 +68,7 @@ function FormularioCampo({
   datos: DatosCampo;
   soloNombre: boolean;
   guardando: boolean;
+  error: string | null;
   onCambiar: (d: DatosCampo) => void;
   onGuardar: () => void;
   onCancelar: () => void;
@@ -76,9 +79,10 @@ function FormularioCampo({
         e.preventDefault();
         onGuardar();
       }}
-      className="flex flex-wrap items-end gap-3"
+      noValidate
+      className="space-y-4"
     >
-      <label className="block min-w-48 flex-1 text-sm font-medium text-foreground">
+      <label className="block text-sm font-medium text-foreground">
         Nombre del campo
         <input
           autoFocus
@@ -116,7 +120,7 @@ function FormularioCampo({
 
           <label
             className={cn(
-              "flex items-center gap-2 pb-2 text-sm font-medium text-foreground",
+              "flex items-center gap-2 text-sm font-medium text-foreground",
               !puedeSerFiltrable(datos.tipo) && "opacity-50",
             )}
             title={
@@ -137,20 +141,22 @@ function FormularioCampo({
         </>
       )}
 
-      <div className="flex items-center gap-2 pb-0.5">
-        <button
-          type="submit"
-          disabled={guardando}
-          className="rounded-full bg-sec px-5 py-2 text-sm font-semibold text-sec-fg disabled:opacity-60"
-        >
-          {guardando ? "Guardando…" : "Guardar"}
-        </button>
+      {error && <AlertaError mensaje={error} />}
+      <div className="flex flex-wrap justify-end gap-3">
         <button
           type="button"
           onClick={onCancelar}
-          className="rounded-full border border-border bg-card px-5 py-2 text-sm font-semibold text-foreground"
+          disabled={guardando}
+          className="rounded-full border border-border bg-card px-6 py-2.5 text-sm font-semibold text-foreground disabled:opacity-60"
         >
           Cancelar
+        </button>
+        <button
+          type="submit"
+          disabled={guardando}
+          className="rounded-full bg-sec px-6 py-2.5 text-sm font-semibold text-sec-fg disabled:opacity-60"
+        >
+          {guardando ? "Guardando…" : "Guardar"}
         </button>
       </div>
     </form>
@@ -260,6 +266,10 @@ export function ConfigCampos({
     }
   };
 
+  const editando = campos?.find((c) => c.id === editandoId) ?? null;
+  const confirmando = campos?.find((c) => c.id === confirmandoId) ?? null;
+  const hayVentana = creando || editando !== null || confirmando !== null;
+
   const empezarEdicion = (c: CampoConfig) => {
     setCreando(false);
     setConfirmandoId(null);
@@ -321,18 +331,28 @@ export function ConfigCampos({
         )}
       </div>
 
-      {error && (
+      {error && !hayVentana && (
         <div className="mt-6">
           <AlertaError mensaje={error} onCerrar={() => setError(null)} />
         </div>
       )}
 
       {creando && (
-        <div className="mt-6 rounded-2xl border border-border bg-card p-4 shadow-sm">
+        <Ventana
+          titulo={`Nuevo campo en ${modulo.nombre}`}
+          ancho="sm"
+          ocupado={guardando}
+          onCerrar={() => {
+            setCreando(false);
+            setNuevo(datosVacios);
+            setError(null);
+          }}
+        >
           <FormularioCampo
             datos={nuevo}
             soloNombre={false}
             guardando={guardando}
+            error={error}
             onCambiar={setNuevo}
             onGuardar={() => void guardarNuevo()}
             onCancelar={() => {
@@ -341,7 +361,48 @@ export function ConfigCampos({
               setError(null);
             }}
           />
-        </div>
+        </Ventana>
+      )}
+
+      {editando && (
+        <Ventana
+          titulo={`Editar ${editando.nombre}`}
+          ancho="sm"
+          ocupado={guardando}
+          onCerrar={() => {
+            setEditandoId(null);
+            setError(null);
+          }}
+        >
+          <FormularioCampo
+            datos={edicion}
+            soloNombre={esDeSistema(editando)}
+            guardando={guardando}
+            error={error}
+            onCambiar={setEdicion}
+            onGuardar={() => void guardarEdicion(editando)}
+            onCancelar={() => {
+              setEditandoId(null);
+              setError(null);
+            }}
+          />
+        </Ventana>
+      )}
+
+      {confirmando && (
+        <VentanaConfirmar
+          titulo={`Eliminar ${confirmando.nombre}`}
+          ocupado={ocupadoId === confirmando.id}
+          error={error ? <AlertaError mensaje={error} /> : null}
+          onConfirmar={() => void accion(confirmando, () => eliminarCampo(confirmando.id))}
+          onCerrar={() => {
+            setConfirmandoId(null);
+            setError(null);
+          }}
+        >
+          ¿Eliminar el campo <span className="font-semibold">{confirmando.nombre}</span>? Se borrará
+          este dato de todos los registros del módulo.
+        </VentanaConfirmar>
       )}
 
       <section className="mt-6 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
@@ -371,27 +432,6 @@ export function ConfigCampos({
             };
             const ocupado = ocupadoId === c.id;
 
-            if (editandoId === c.id) {
-              return (
-                <li
-                  key={c.id}
-                  className="border-b border-border/70 bg-muted/30 px-4 py-4 last:border-0"
-                >
-                  <FormularioCampo
-                    datos={edicion}
-                    soloNombre={deSistema}
-                    guardando={guardando}
-                    onCambiar={setEdicion}
-                    onGuardar={() => void guardarEdicion(c)}
-                    onCancelar={() => {
-                      setEditandoId(null);
-                      setError(null);
-                    }}
-                  />
-                </li>
-              );
-            }
-
             return (
               <li
                 key={c.id}
@@ -418,80 +458,59 @@ export function ConfigCampos({
                   </p>
                 </div>
 
-                {confirmandoId === c.id ? (
-                  <div className="flex items-center gap-2 text-sm">
-                    <span className="text-foreground">¿Eliminar {c.nombre}?</span>
-                    <button
-                      type="button"
-                      disabled={ocupado}
-                      onClick={() => void accion(c, () => eliminarCampo(c.id))}
-                      className="rounded-full bg-destructive px-4 py-1.5 font-semibold text-destructive-foreground disabled:opacity-60"
-                    >
-                      Sí, eliminar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmandoId(null)}
-                      className="rounded-full border border-border bg-card px-4 py-1.5 font-semibold text-foreground"
-                    >
-                      No
-                    </button>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <BotonIcono
-                      titulo={`Subir ${c.nombre}`}
-                      disabled={indice === 0 || ocupadoId !== null}
-                      onClick={() => mover(-1)}
-                    >
-                      <ChevronUp className="size-4" />
-                    </BotonIcono>
-                    <BotonIcono
-                      titulo={`Bajar ${c.nombre}`}
-                      disabled={indice === campos.length - 1 || ocupadoId !== null}
-                      onClick={() => mover(1)}
-                    >
-                      <ChevronDown className="size-4" />
-                    </BotonIcono>
-                    <BotonIcono
-                      titulo={`Editar ${c.nombre}`}
-                      disabled={ocupado}
-                      onClick={() => empezarEdicion(c)}
-                    >
-                      <Pencil className="size-4" />
-                    </BotonIcono>
+                <div className="flex items-center gap-2">
+                  <BotonIcono
+                    titulo={`Subir ${c.nombre}`}
+                    disabled={indice === 0 || ocupadoId !== null}
+                    onClick={() => mover(-1)}
+                  >
+                    <ChevronUp className="size-4" />
+                  </BotonIcono>
+                  <BotonIcono
+                    titulo={`Bajar ${c.nombre}`}
+                    disabled={indice === campos.length - 1 || ocupadoId !== null}
+                    onClick={() => mover(1)}
+                  >
+                    <ChevronDown className="size-4" />
+                  </BotonIcono>
+                  <BotonIcono
+                    titulo={`Editar ${c.nombre}`}
+                    disabled={ocupado}
+                    onClick={() => empezarEdicion(c)}
+                  >
+                    <Pencil className="size-4" />
+                  </BotonIcono>
 
-                    {deSistema ? (
-                      <BotonIcono
-                        titulo={
-                          !c.ocultable
-                            ? "Campo obligatorio: no se puede quitar"
-                            : c.visible
-                              ? "Quitar del módulo (ocultar)"
-                              : "Mostrar campo"
-                        }
-                        disabled={!c.ocultable || ocupado}
-                        onClick={() =>
-                          void accion(c, () => cambiarVisibilidadCampo(c.id, !c.visible))
-                        }
-                      >
-                        {c.visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                      </BotonIcono>
-                    ) : (
-                      <BotonIcono
-                        titulo="Quitar campo (eliminar)"
-                        peligro
-                        disabled={ocupado}
-                        onClick={() => {
-                          setEditandoId(null);
-                          setConfirmandoId(c.id);
-                        }}
-                      >
-                        <Trash2 className="size-4" />
-                      </BotonIcono>
-                    )}
-                  </div>
-                )}
+                  {deSistema ? (
+                    <BotonIcono
+                      titulo={
+                        !c.ocultable
+                          ? "Campo obligatorio: no se puede quitar"
+                          : c.visible
+                            ? "Quitar del módulo (ocultar)"
+                            : "Mostrar campo"
+                      }
+                      disabled={!c.ocultable || ocupado}
+                      onClick={() =>
+                        void accion(c, () => cambiarVisibilidadCampo(c.id, !c.visible))
+                      }
+                    >
+                      {c.visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                    </BotonIcono>
+                  ) : (
+                    <BotonIcono
+                      titulo="Quitar campo (eliminar)"
+                      peligro
+                      disabled={ocupado}
+                      onClick={() => {
+                        setEditandoId(null);
+                        setConfirmandoId(c.id);
+                      }}
+                    >
+                      <Trash2 className="size-4" />
+                    </BotonIcono>
+                  )}
+                </div>
               </li>
             );
           })}

@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowLeftRight, Layers, Package, ShoppingCart, Users } from "lucide-react";
+import { AlertCircle, ArrowLeftRight, Layers, Package, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { Modulo } from "@/lib/gestor";
@@ -10,7 +10,7 @@ export function IconoModulo({ modulo, className }: { modulo: Modulo; className?:
     case "productos":
       return <Package className={className} />;
     case "ventas":
-      return <ShoppingCart className={className} />;
+      return <CajaRegistradora className={className} />;
     case "movimientos":
       return <ArrowLeftRight className={className} />;
     case "personal":
@@ -18,6 +18,33 @@ export function IconoModulo({ modulo, className }: { modulo: Modulo; className?:
     default:
       return <Layers className={className} />;
   }
+}
+
+/** Caja registradora con el mismo trazo que los íconos de lucide (lucide no trae una). */
+export function CajaRegistradora({ className }: { className?: string | undefined }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      {/* pantalla */}
+      <rect x="11" y="2" width="9" height="5" rx="1" />
+      <path d="M15.5 7v2" />
+      {/* cuerpo con teclas */}
+      <path d="M5 15l1.6-6h12.8L21 15" />
+      <path d="M9 12h.01M12 12h.01M15 12h.01M18 12h.01" />
+      {/* cajón */}
+      <rect x="2" y="15" width="20" height="6" rx="1" />
+      <path d="M10 18h4" />
+    </svg>
+  );
 }
 
 export function AlertaError({ mensaje, onCerrar }: { mensaje: string; onCerrar?: () => void }) {

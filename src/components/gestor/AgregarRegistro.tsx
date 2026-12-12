@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { FormEvent, KeyboardEvent } from "react";
+import { Plus, ScanBarcode, X } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { AlertaError, claseInput } from "@/components/gestor/comunes";
 import {
   Botones,
@@ -11,6 +12,7 @@ import {
 } from "@/components/gestor/formularios";
 import type { PropsForm } from "@/components/gestor/formularios";
 import { EntradaContrasena, ReglasContrasena } from "@/components/gestor/EntradaContrasena";
+import { Ventana } from "@/components/gestor/Ventana";
 import { ApiError } from "@/lib/api";
 import { mensajeDeError } from "@/lib/gestor";
 import type { Campo, Modulo } from "@/lib/gestor";
@@ -22,11 +24,15 @@ import {
   crearProducto,
   crearRegistro,
   crearVenta,
+  buscarProductos,
   listarProductosParaElegir,
+  porCodigo,
+  sumarALinea,
   totalEstimado,
   validarMovimiento,
   validarProducto,
   validarRegistro,
+  validarStock,
   validarVenta,
 } from "@/lib/registros";
 import {
@@ -80,11 +86,26 @@ export function AgregarRegistro({
   onSesionVencida: (e: unknown) => boolean;
 }) {
   const terminar = onTerminar;
+  const titulo =
+    modulo.predefinido === "ventas"
+      ? "Nueva venta"
+      : modulo.predefinido === "movimientos"
+        ? "Registrar movimiento"
+        : `Nuevo registro en ${modulo.nombre}`;
 
   return (
-    <div className="border-t border-border bg-muted/20 px-4 py-5 sm:px-6">
-      <h2 className="text-base font-semibold text-foreground">Nuevo registro en {modulo.nombre}</h2>
-      <div className="mt-4">
+    <Ventana
+      titulo={titulo}
+      ancho={
+        modulo.predefinido === "ventas" || modulo.predefinido === "personal"
+          ? "xl"
+          : modulo.predefinido === "movimientos"
+            ? "md"
+            : "lg"
+      }
+      onCerrar={() => terminar(null)}
+    >
+      <div>
         {modulo.predefinido === "productos" ? (
           <FormProducto
             campos={campos}
@@ -123,7 +144,7 @@ export function AgregarRegistro({
           />
         )}
       </div>
-    </div>
+    </Ventana>
   );
 }
 
@@ -236,9 +257,32 @@ function SelectorProducto({
    Movimientos
    ------------------------------------------------------------ */
 
-function FormMovimiento(props: PropsForm) {
+/** Producto ya elegido (cuando se registra el movimiento desde la fila del producto). */
+export interface ProductoFijo {
+  id: string;
+  nombre: string;
+  stock: number | null;
+}
+
+export function FormMovimiento({ producto, ...props }: PropsForm & { producto?: ProductoFijo }) {
+  return producto ? (
+    <CamposMovimiento {...props} productos={{ estado: "listo", lista: [] }} fijo={producto} />
+  ) : (
+    <FormMovimientoConLista {...props} />
+  );
+}
+
+function FormMovimientoConLista(props: PropsForm) {
   const productos = useProductos(props.onSesionVencida);
-  const [idproducto, setIdproducto] = useState("");
+  return <CamposMovimiento {...props} productos={productos} />;
+}
+
+function CamposMovimiento({
+  productos,
+  fijo,
+  ...props
+}: PropsForm & { productos: Productos; fijo?: ProductoFijo }) {
+  const [idproducto, setIdproducto] = useState(fijo?.id ?? "");
   const [tipo, setTipo] = useState<TipoMovimiento>("Entrada");
   const [cantidad, setCantidad] = useState("");
   const [motivo, setMotivo] = useState("");
@@ -250,21 +294,36 @@ function FormMovimiento(props: PropsForm) {
     void enviar(validarMovimiento(datos), () => crearMovimiento(datos));
   };
 
-  const hayProductos = productos.estado === "listo" && productos.lista.length > 0;
+  const hayProductos = !!fijo || (productos.estado === "listo" && productos.lista.length > 0);
 
   return (
     <form onSubmit={alEnviar} noValidate className="space-y-4">
-      <SinProductos productos={productos} />
+      {fijo ? (
+        <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl border border-border bg-muted/40 px-4 py-3">
+          <p className="font-semibold text-foreground">{fijo.nombre}</p>
+          {fijo.stock !== null && (
+            <p className="text-sm text-muted-foreground">
+              Stock actual: <span className="font-semibold text-foreground">{fijo.stock}</span>
+            </p>
+          )}
+        </div>
+      ) : (
+        <SinProductos productos={productos} />
+      )}
       {hayProductos && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Etiqueta texto="Producto" obligatorio>
-            <SelectorProducto
-              etiqueta="Producto"
-              valor={idproducto}
-              lista={productos.lista}
-              onCambio={setIdproducto}
-            />
-          </Etiqueta>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {!fijo && productos.estado === "listo" && (
+            <div className="sm:col-span-2">
+              <Etiqueta texto="Producto" obligatorio>
+                <SelectorProducto
+                  etiqueta="Producto"
+                  valor={idproducto}
+                  lista={productos.lista}
+                  onCambio={setIdproducto}
+                />
+              </Etiqueta>
+            </div>
+          )}
           <Etiqueta texto="Tipo" obligatorio>
             <select
               aria-label="Tipo"
@@ -290,16 +349,19 @@ function FormMovimiento(props: PropsForm) {
               className={claseInput}
             />
           </Etiqueta>
-          <Etiqueta texto="Motivo">
-            <input
-              type="text"
-              aria-label="Motivo"
-              maxLength={100}
-              value={motivo}
-              onChange={(e) => setMotivo(e.target.value)}
-              className={claseInput}
-            />
-          </Etiqueta>
+          <div className="sm:col-span-2">
+            <Etiqueta texto="Motivo">
+              <input
+                type="text"
+                aria-label="Motivo"
+                maxLength={100}
+                placeholder="Ej. Compra al proveedor"
+                value={motivo}
+                onChange={(e) => setMotivo(e.target.value)}
+                className={claseInput}
+              />
+            </Etiqueta>
+          </div>
         </div>
       )}
       {hayProductos && tipo === "Ajuste" && (
@@ -320,22 +382,92 @@ function FormMovimiento(props: PropsForm) {
 function FormVenta({ clienteVisible, ...props }: PropsForm & { clienteVisible: boolean }) {
   const productos = useProductos(props.onSesionVencida);
   const [cliente, setCliente] = useState("");
-  const [lineas, setLineas] = useState<LineaVenta[]>([{ idproducto: "", cantidad: "1" }]);
+  const [lineas, setLineas] = useState<LineaVenta[]>([]);
+  const [busqueda, setBusqueda] = useState("");
+  const [cantidad, setCantidad] = useState("1");
+  const [resaltado, setResaltado] = useState(0);
+  const [abierta, setAbierta] = useState(false);
+  const [avisoAgregar, setAvisoAgregar] = useState<string | null>(null);
+  const buscador = useRef<HTMLInputElement>(null);
   const { error, enviando, enviar } = useEnvio(props);
 
-  const cambiarLinea = (i: number, cambio: Partial<LineaVenta>) =>
-    setLineas((ls) => ls.map((l, j) => (j === i ? { ...l, ...cambio } : l)));
+  const lista = productos.estado === "listo" ? productos.lista : [];
+  const sugerencias = buscarProductos(lista, busqueda);
+  const mostrarSugerencias = abierta && sugerencias.length > 0;
+
+  const productoDe = (l: LineaVenta) => lista.find((x) => String(x.id) === l.idproducto);
+
+  /** Agrega el producto elegido (o el que corresponde a lo escrito) con la cantidad indicada. */
+  const agregar = (elegido?: OpcionProducto) => {
+    const p = elegido ?? porCodigo(lista, busqueda) ?? sugerencias[resaltado] ?? null;
+    // Si no se puede agregar, se cierra la lista para que el aviso quede a la vista.
+    setAbierta(false);
+    if (!p) {
+      setAvisoAgregar(
+        busqueda.trim()
+          ? "No encontramos un producto con ese nombre o código."
+          : "Escribe el nombre o escanea el código de barras.",
+      );
+      return;
+    }
+    const n = aNumero(cantidad);
+    if (n === null || !Number.isInteger(n) || n <= 0) {
+      setAvisoAgregar("La cantidad debe ser un número entero mayor que cero.");
+      return;
+    }
+    const yaPuesto = aNumero(lineas.find((l) => l.idproducto === String(p.id))?.cantidad) ?? 0;
+    if (p.stock !== null && yaPuesto + n > p.stock) {
+      setAvisoAgregar(
+        p.stock === 0
+          ? `${p.nombre} no tiene stock.`
+          : `Solo hay ${p.stock} ${p.stock === 1 ? "unidad" : "unidades"} de ${p.nombre} en stock${yaPuesto ? ` (ya tienes ${yaPuesto} en la venta)` : ""}.`,
+      );
+      return;
+    }
+    setLineas((ls) => sumarALinea(ls, p.id, n));
+    setBusqueda("");
+    setCantidad("1");
+    setResaltado(0);
+    setAbierta(false);
+    setAvisoAgregar(null);
+    buscador.current?.focus();
+  };
+
+  const alTeclear = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown" && sugerencias.length > 0) {
+      e.preventDefault();
+      setAbierta(true);
+      setResaltado((i) => (i + 1) % sugerencias.length);
+    } else if (e.key === "ArrowUp" && sugerencias.length > 0) {
+      e.preventDefault();
+      setAbierta(true);
+      setResaltado((i) => (i - 1 + sugerencias.length) % sugerencias.length);
+    } else if (e.key === "Enter") {
+      // Enter (o la lectora de códigos) agrega el producto; no envía la venta.
+      e.preventDefault();
+      agregar();
+    } else if (e.key === "Escape" && mostrarSugerencias) {
+      e.preventDefault();
+      e.stopPropagation();
+      setAbierta(false);
+    }
+  };
+
+  const cambiarCantidad = (i: number, valor: string) =>
+    setLineas((ls) => ls.map((l, j) => (j === i ? { ...l, cantidad: valor } : l)));
 
   const alEnviar = (e: FormEvent) => {
     e.preventDefault();
-    void enviar(validarVenta(cliente, lineas), () => crearVenta(cliente, lineas));
+    const v = validarVenta(cliente, lineas);
+    void enviar(v.ok ? validarStock(lineas, lista) : v, () => crearVenta(cliente, lineas));
   };
 
   const hayProductos = productos.estado === "listo" && productos.lista.length > 0;
   const total = hayProductos ? totalEstimado(lineas, productos.lista) : 0;
+  const idLista = "venta-sugerencias";
 
   return (
-    <form onSubmit={alEnviar} noValidate className="space-y-4">
+    <form onSubmit={alEnviar} noValidate className="space-y-5">
       <SinProductos productos={productos} />
       {hayProductos && (
         <>
@@ -346,6 +478,7 @@ function FormVenta({ clienteVisible, ...props }: PropsForm & { clienteVisible: b
                   type="text"
                   aria-label="Cliente"
                   maxLength={100}
+                  placeholder="Clientes varios"
                   value={cliente}
                   onChange={(e) => setCliente(e.target.value)}
                   className={claseInput}
@@ -354,71 +487,222 @@ function FormVenta({ clienteVisible, ...props }: PropsForm & { clienteVisible: b
             </div>
           )}
 
-          <div className="space-y-3">
-            {lineas.map((l, i) => {
-              const p = productos.lista.find((x) => String(x.id) === l.idproducto);
-              const n = aNumero(l.cantidad);
-              return (
-                <div key={i} className="flex flex-wrap items-end gap-3">
-                  <div className="min-w-[14rem] flex-1">
-                    <Etiqueta texto={i === 0 ? "Producto" : ""}>
-                      <SelectorProducto
-                        etiqueta={`Producto ${i + 1}`}
-                        valor={l.idproducto}
-                        lista={productos.lista}
-                        onCambio={(v) => cambiarLinea(i, { idproducto: v })}
-                      />
-                    </Etiqueta>
-                  </div>
-                  <div className="w-28">
-                    <Etiqueta texto={i === 0 ? "Cantidad" : ""}>
-                      <input
-                        type="number"
-                        min={1}
-                        step={1}
-                        aria-label={`Cantidad ${i + 1}`}
-                        value={l.cantidad}
-                        onChange={(e) => cambiarLinea(i, { cantidad: e.target.value })}
-                        className={claseInput}
-                      />
-                    </Etiqueta>
-                  </div>
-                  <p className="w-24 pb-2 text-right text-sm text-muted-foreground">
-                    {p && p.precio !== null && n !== null && n > 0 ? soles(p.precio * n) : "—"}
-                  </p>
-                  <button
-                    type="button"
-                    title="Quitar línea"
-                    aria-label={`Quitar línea ${i + 1}`}
-                    disabled={lineas.length === 1}
-                    onClick={() => setLineas((ls) => ls.filter((_, j) => j !== i))}
-                    className="mb-0.5 grid size-9 place-items-center rounded-lg border border-border bg-card text-muted-foreground transition-colors enabled:hover:border-destructive/40 enabled:hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40"
+          <div>
+            <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Añadir productos
+            </p>
+            <div className="flex flex-wrap items-start gap-2">
+              <div className="relative min-w-[14rem] flex-1">
+                <ScanBarcode className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  ref={buscador}
+                  type="text"
+                  role="combobox"
+                  aria-label="Buscar producto"
+                  aria-autocomplete="list"
+                  aria-expanded={mostrarSugerencias}
+                  aria-controls={idLista}
+                  aria-activedescendant={mostrarSugerencias ? `${idLista}-${resaltado}` : undefined}
+                  autoComplete="off"
+                  autoFocus
+                  placeholder="Código de barras o nombre del producto…"
+                  value={busqueda}
+                  onChange={(e) => {
+                    setBusqueda(e.target.value);
+                    setResaltado(0);
+                    setAbierta(true);
+                    setAvisoAgregar(null);
+                  }}
+                  onFocus={() => setAbierta(true)}
+                  onBlur={() => setAbierta(false)}
+                  onKeyDown={alTeclear}
+                  className={cn(claseInput, "pl-9")}
+                />
+                {mostrarSugerencias && (
+                  <ul
+                    id={idLista}
+                    role="listbox"
+                    aria-label="Productos encontrados"
+                    className="absolute inset-x-0 top-full z-10 mt-1 max-h-64 overflow-y-auto rounded-xl border border-border bg-card py-1 shadow-lg"
                   >
-                    <Trash2 className="size-4" />
-                  </button>
-                </div>
-              );
-            })}
+                    {sugerencias.map((p, i) => {
+                      const sinStock = p.stock !== null && p.stock <= 0;
+                      return (
+                        <li
+                          key={p.id}
+                          id={`${idLista}-${i}`}
+                          role="option"
+                          aria-selected={i === resaltado}
+                          // mousedown para que el input no pierda el foco antes de elegir.
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            agregar(p);
+                          }}
+                          onMouseEnter={() => setResaltado(i)}
+                          className={cn(
+                            "flex cursor-pointer items-center gap-3 px-3 py-2 text-sm",
+                            i === resaltado && "bg-primary/10",
+                          )}
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium text-foreground">
+                              {p.nombre}
+                            </span>
+                            {p.codigo && (
+                              <span className="block truncate text-xs text-muted-foreground">
+                                {p.codigo}
+                              </span>
+                            )}
+                          </span>
+                          <span
+                            className={cn(
+                              "shrink-0 text-xs",
+                              sinStock ? "font-semibold text-destructive" : "text-muted-foreground",
+                            )}
+                          >
+                            {p.stock === null ? "" : sinStock ? "Sin stock" : `Stock ${p.stock}`}
+                          </span>
+                          <span className="w-20 shrink-0 text-right font-semibold tabular-nums text-foreground">
+                            {p.precio !== null ? soles(p.precio) : "—"}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                aria-label="Cantidad a agregar"
+                value={cantidad}
+                onChange={(e) => setCantidad(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    agregar();
+                  }
+                }}
+                className={cn(claseInput, "w-20 text-center")}
+              />
+              <button
+                type="button"
+                onClick={() => agregar()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-principal px-4 py-2 text-sm font-semibold text-principal-fg shadow-sm transition-opacity hover:opacity-90"
+              >
+                <Plus className="size-4" />
+                Agregar
+              </button>
+            </div>
+            {avisoAgregar ? (
+              <p role="alert" className="mt-1.5 text-xs font-medium text-destructive">
+                {avisoAgregar}
+              </p>
+            ) : (
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                Escanea el código de barras o escribe el nombre y pulsa Enter. Si vuelves a agregar
+                un producto, se suma a su cantidad.
+              </p>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={() => setLineas((ls) => [...ls, { idproducto: "", cantidad: "1" }])}
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary"
-            >
-              <Plus className="size-4" />
-              Agregar otro producto
-            </button>
-            <p className="text-sm text-muted-foreground">
-              Total estimado: <span className="font-semibold text-foreground">{soles(total)}</span>
-              <span className="ml-1 text-xs">(el total final lo calcula el sistema)</span>
-            </p>
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <table className="w-full min-w-[32rem] text-sm">
+              <thead>
+                <tr className="bg-principal text-left text-xs font-semibold uppercase tracking-wide text-principal-fg">
+                  <th scope="col" className="px-4 py-2.5">
+                    Producto
+                  </th>
+                  <th scope="col" className="w-28 px-4 py-2.5 text-center">
+                    Cantidad
+                  </th>
+                  <th scope="col" className="px-4 py-2.5 text-right">
+                    Precio U.
+                  </th>
+                  <th scope="col" className="px-4 py-2.5 text-right">
+                    Subtotal
+                  </th>
+                  <th scope="col" className="w-12 px-2 py-2.5">
+                    <span className="sr-only">Quitar</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {lineas.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">
+                      Todavía no agregas productos a la venta.
+                    </td>
+                  </tr>
+                )}
+                {lineas.map((l, i) => {
+                  const p = productoDe(l);
+                  const n = aNumero(l.cantidad);
+                  const excede = !!p && p.stock !== null && n !== null && n > p.stock;
+                  return (
+                    <tr key={l.idproducto} className="border-t border-border/70">
+                      <td className="px-4 py-2.5 font-medium text-foreground">
+                        {p?.nombre ?? "—"}
+                        {excede && (
+                          <span className="block text-xs font-normal text-destructive">
+                            Solo hay {p.stock} en stock
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-2">
+                        <input
+                          type="number"
+                          min={1}
+                          step={1}
+                          aria-label={`Cantidad de ${p?.nombre ?? "producto"}`}
+                          value={l.cantidad}
+                          onChange={(e) => cambiarCantidad(i, e.target.value)}
+                          onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
+                          className={cn(
+                            claseInput,
+                            "w-20 py-1.5 text-center",
+                            excede && "border-destructive",
+                          )}
+                        />
+                      </td>
+                      <td className="px-4 py-2.5 text-right tabular-nums text-muted-foreground">
+                        {p && p.precio !== null ? soles(p.precio) : "—"}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-foreground">
+                        {p && p.precio !== null && n !== null && n > 0 ? soles(p.precio * n) : "—"}
+                      </td>
+                      <td className="px-2 py-2 text-center">
+                        <button
+                          type="button"
+                          title="Quitar de la venta"
+                          aria-label={`Quitar ${p?.nombre ?? "producto"}`}
+                          onClick={() => setLineas((ls) => ls.filter((_, j) => j !== i))}
+                          className="grid size-8 place-items-center rounded-lg text-destructive transition-colors hover:bg-destructive/10"
+                        >
+                          <X className="size-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
+
+          <p className="text-right text-lg text-muted-foreground">
+            Total general:{" "}
+            <span className="font-bold tabular-nums text-foreground">{soles(total)}</span>
+          </p>
         </>
       )}
       {error && <AlertaError mensaje={error} />}
-      <Botones enviando={enviando} onCancelar={props.onCancelar} />
+      <Botones
+        enviando={enviando}
+        onCancelar={props.onCancelar}
+        texto="Registrar venta"
+        deshabilitado={hayProductos && lineas.length === 0}
+      />
     </form>
   );
 }

@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cerrarSesion } from "@/lib/auth";
-import { abrir } from "@/test/ayudas";
+import { abrir, abrirPanel } from "@/test/ayudas";
 
 const sistema = {
   idsistema: 7,
@@ -210,7 +210,7 @@ describe("Mis sistemas: editar y eliminar", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Eliminar Bodega" }));
     expect(llamadas.some((l) => l.clave === "DELETE /sistemas/7")).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "No" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
     fireEvent.click(screen.getByRole("button", { name: "Eliminar Bodega" }));
     fireEvent.click(screen.getByRole("button", { name: "Sí, eliminar" }));
 
@@ -221,11 +221,11 @@ describe("Mis sistemas: editar y eliminar", () => {
 describe("Configurar: renombrar módulos y ordenar campos", () => {
   it("renombra un módulo", async () => {
     const llamadas = simular();
-    abrir("/panel");
+    await abrirPanel();
     fireEvent.click(await screen.findByRole("button", { name: /Configurar/ }));
 
     fireEvent.click(await screen.findByRole("button", { name: "Renombrar Proveedores" }));
-    fireEvent.change(screen.getByLabelText("Nuevo nombre de Proveedores"), {
+    fireEvent.change(screen.getByLabelText("Nombre del módulo"), {
       target: { value: "Distribuidores" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
@@ -239,7 +239,7 @@ describe("Configurar: renombrar módulos y ordenar campos", () => {
 
   it("sube un campo y envía la lista completa en el nuevo orden", async () => {
     const llamadas = simular();
-    abrir("/panel");
+    await abrirPanel();
     fireEvent.click(await screen.findByRole("button", { name: /Configurar/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Campos de Productos" }));
 
@@ -258,7 +258,7 @@ describe("Configurar: renombrar módulos y ordenar campos", () => {
 describe("Consultas del gestor", () => {
   it("ventas y movimientos muestran hoy por defecto y se filtran por fechas", async () => {
     const llamadas = simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
     fireEvent.click(screen.getByRole("button", { name: /Ventas/ }));
 
@@ -282,7 +282,7 @@ describe("Consultas del gestor", () => {
 
   it("rechaza un rango con Desde posterior a Hasta", async () => {
     const llamadas = simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
     fireEvent.click(screen.getByRole("button", { name: /Ventas/ }));
     await screen.findByText("V-0012");
@@ -292,18 +292,21 @@ describe("Consultas del gestor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Filtrar" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("no puede ser posterior");
-    expect(llamadas.filter((l) => l.clave.includes("desde=")).length).toBe(0);
+    // (el Dashboard sí pide rangos de fechas al entrar; aquí solo cuenta la tabla de Ventas)
+    expect(
+      llamadas.filter((l) => l.clave.includes("desde=") && l.clave.includes("tamano=20")).length,
+    ).toBe(0);
   });
 
   it("muestra el detalle de una venta", async () => {
     simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
     fireEvent.click(screen.getByRole("button", { name: /Ventas/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Ver detalle de V-0012" }));
 
-    const detalle = (await screen.findByText("Detalle de la venta V-0012"))
-      .parentElement as HTMLElement;
+    await screen.findByText("Detalle de la venta V-0012");
+    const detalle = screen.getByRole("dialog");
     expect(await within(detalle).findByText("Cemento")).toBeInTheDocument();
     expect(within(detalle).getByText("Total")).toBeInTheDocument();
     expect(within(detalle).getAllByText("S/ 20.00").length).toBeGreaterThan(0);
@@ -311,7 +314,7 @@ describe("Consultas del gestor", () => {
 
   it("filtra productos con stock bajo", async () => {
     const llamadas = simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Pintura");
 
     fireEvent.click(screen.getByRole("button", { name: "Solo stock bajo" }));
@@ -326,7 +329,7 @@ describe("Consultas del gestor", () => {
 
   it("muestra el historial de movimientos de un producto", async () => {
     simular();
-    abrir("/panel");
+    await abrirPanel();
     fireEvent.click(await screen.findByRole("button", { name: "Historial de Cemento" }));
 
     expect(await screen.findByText("Compra")).toBeInTheDocument();
@@ -336,7 +339,7 @@ describe("Consultas del gestor", () => {
 
   it("filtra un módulo personalizado por un campo filtrable", async () => {
     const llamadas = simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
     fireEvent.click(screen.getByRole("button", { name: /Proveedores/ }));
     await screen.findByText("Aceros SAC");

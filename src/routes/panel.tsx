@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import {
   AlertCircle,
@@ -15,6 +15,7 @@ import {
   ChevronRight,
   Inbox,
   Layers,
+  LayoutDashboard,
   LogOut,
   Menu,
   Package,
@@ -45,7 +46,20 @@ import {
   listarModulos,
   mensajeDeError,
 } from "@/lib/gestor";
-import type { Campo, ColumnaTabla, Consulta, FilaTabla, Modulo, TablaDatos } from "@/lib/gestor";
+import type {
+  CacheProductos,
+  Campo,
+  ColumnaTabla,
+  Consulta,
+  FilaTabla,
+  Modulo,
+  TablaDatos,
+} from "@/lib/gestor";
+
+// El Dashboard trae la librería de gráficos (pesada): se descarga aparte, solo cuando se abre.
+const Dashboard = lazy(() =>
+  import("@/components/gestor/Dashboard").then((m) => ({ default: m.Dashboard })),
+);
 
 export const Route = createFileRoute("/panel")({
   head: () => ({
@@ -115,13 +129,20 @@ interface AccionesTabla {
   detalle: boolean;
   /** Productos: ver su historial de movimientos. */
   historial: boolean;
+  /** Productos: registrar un movimiento desde la fila. */
+  movimiento: boolean;
   etiqueta: (fila: FilaTabla) => string;
   onAccion: (tipo: TipoAccion, fila: FilaTabla) => void;
 }
 
 function TablaRegistros({ tabla, acciones }: { tabla: TablaDatos; acciones?: AccionesTabla }) {
   const hayAcciones =
-    !!acciones && (acciones.editar || acciones.eliminar || acciones.detalle || acciones.historial);
+    !!acciones &&
+    (acciones.editar ||
+      acciones.eliminar ||
+      acciones.detalle ||
+      acciones.historial ||
+      acciones.movimiento);
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-max border-collapse text-sm">
@@ -172,6 +193,14 @@ function TablaRegistros({ tabla, acciones }: { tabla: TablaDatos; acciones?: Acc
                         onClick={() => acciones.onAccion("detalle", fila)}
                       >
                         <Eye className="size-4" />
+                      </BotonIcono>
+                    )}
+                    {acciones.movimiento && (
+                      <BotonIcono
+                        titulo={`Registrar movimiento de ${acciones.etiqueta(fila)}`}
+                        onClick={() => acciones.onAccion("movimiento", fila)}
+                      >
+                        <ArrowLeftRight className="size-4" />
                       </BotonIcono>
                     )}
                     {acciones.historial && (
@@ -245,12 +274,15 @@ function VistaModulo({
   negocio,
   modulos,
   permisos,
+  moverStock,
   onSesionVencida,
 }: {
   modulo: Modulo;
   modulos: Modulo[];
   negocio: NegocioGuardado;
   permisos: { crear: boolean; editar: boolean; eliminar: boolean };
+  /** Puede registrar movimientos (botón en cada producto). */
+  moverStock: boolean;
   onSesionVencida: () => void;
 }) {
   const [campos, setCampos] = useState<Campo[] | null>(null);
@@ -266,6 +298,8 @@ function VistaModulo({
   const [extra, setExtra] = useState<Consulta>(sinConsulta);
   const [aviso, setAviso] = useState<string | null>(null);
   const [agregando, setAgregando] = useState(false);
+  // Lista completa de productos para buscar sin pedirla en cada letra.
+  const cacheProductos = useRef<CacheProductos>({});
 
   const manejarError = (e: unknown) => {
     if (e instanceof ApiError && e.status === 401) onSesionVencida();
@@ -291,7 +325,7 @@ function VistaModulo({
     if (!campos) return;
     let vigente = true;
     setError(null);
-    cargarTabla(modulo, campos, pagina, extra)
+    cargarTabla(modulo, campos, pagina, extra, cacheProductos.current)
       .then((t) => vigente && setTabla(t))
       .catch((e: unknown) => vigente && manejarError(e));
     return () => {
@@ -313,6 +347,7 @@ function VistaModulo({
     setAgregando(false);
     setAviso(mensaje);
     if (mensaje) {
+      cacheProductos.current = {};
       setPagina(0);
       setRecarga((n) => n + 1);
     }
@@ -332,7 +367,8 @@ function VistaModulo({
     const tipo = accion?.tipo;
     setAccion(null);
     setAviso(mensaje);
-    if (tipo === "editar") setRecarga((n) => n + 1);
+    cacheProductos.current = {};
+    if (tipo === "editar" || tipo === "movimiento") setRecarga((n) => n + 1);
     if (tipo === "eliminar") {
       // Si era la última fila de la página, se vuelve a la anterior.
       if (tabla !== null && tabla.filas.length === 1 && pagina > 0) setPagina(pagina - 1);
@@ -348,7 +384,16 @@ function VistaModulo({
     setAgregando(false);
     setAviso(null);
     setPagina(0);
-    setTabla(null);
+    // Al buscar letra por letra se deja la tabla anterior hasta que llegue la nueva.
+    const soloTexto =
+      (nueva.stockBajo ?? false) === (extra.stockBajo ?? false) &&
+      !nueva.desde &&
+      !nueva.hasta &&
+      !nueva.filtro;
+    if (!soloTexto) {
+      setTabla(null);
+      cacheProductos.current = {};
+    }
     setExtra(nueva);
   };
 
@@ -400,6 +445,15 @@ function VistaModulo({
             )
           ))}
 
+        {aviso && !accion && !agregando && (
+          <p
+            role="status"
+            className="border-b border-border bg-primary/5 px-4 py-2.5 text-sm font-medium text-primary"
+          >
+            {aviso}
+          </p>
+        )}
+
         {error && (
           <div
             role="alert"
@@ -450,6 +504,7 @@ function VistaModulo({
                 historial:
                   modulo.predefinido === "productos" &&
                   modulos.some((m) => m.predefinido === "movimientos"),
+                movimiento: modulo.predefinido === "productos" && moverStock,
                 etiqueta: (f) => nombreDeFila(modulo, campos ?? [], f),
                 onAccion: (tipo, fila) => {
                   setAviso(null);
@@ -490,15 +545,6 @@ function VistaModulo({
           </>
         )}
 
-        {aviso && !accion && !agregando && (
-          <p
-            role="status"
-            className="border-t border-border px-4 pt-3 text-sm font-medium text-primary"
-          >
-            {aviso}
-          </p>
-        )}
-
         {tabla !== null && campos !== null && accion && (
           <PanelAccion
             key={`${accion.tipo}-${accion.fila.id}`}
@@ -537,7 +583,8 @@ function BarraLateral({
   seleccionado,
   onElegir,
   onConfigurar,
-  configurando,
+  onDashboard,
+  seccion,
   onSalir,
 }: {
   usuario: Usuario;
@@ -546,13 +593,16 @@ function BarraLateral({
   seleccionado: number | null;
   onElegir: (id: number) => void;
   onConfigurar: () => void;
-  /** true mientras se está en las pantallas de Configurar. */
-  configurando: boolean;
+  onDashboard: () => void;
+  /** Qué parte del gestor está abierta (para marcarla en el menú). */
+  seccion: "dashboard" | "datos" | "configurar";
   onSalir: () => void;
 }) {
   const texto = textoSobre(negocio.colorPrimario);
   const textoActivo = textoSobre(negocio.colorSecundario);
   const esDueno = usuario.tipo === "DUENO";
+  const configurando = seccion === "configurar";
+  const enDashboard = seccion === "dashboard";
 
   return (
     <div
@@ -588,6 +638,26 @@ function BarraLateral({
         </div>
       </div>
 
+      <div className="px-3 pt-2">
+        <button
+          type="button"
+          onClick={onDashboard}
+          aria-current={enDashboard ? "page" : undefined}
+          className={cn(
+            "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors",
+            enDashboard ? "shadow-sm" : "opacity-85 hover:bg-white/10 hover:opacity-100",
+          )}
+          style={
+            enDashboard
+              ? { backgroundColor: negocio.colorSecundario, color: textoActivo }
+              : undefined
+          }
+        >
+          <LayoutDashboard className="size-[18px] shrink-0" />
+          Dashboard
+        </button>
+      </div>
+
       <p className="px-5 pb-2 pt-3 text-[11px] font-semibold uppercase tracking-widest opacity-70">
         Módulos{modulos ? ` · ${modulos.length}` : ""}
       </p>
@@ -601,7 +671,7 @@ function BarraLateral({
           </div>
         )}
         {modulos?.map((m) => {
-          const activo = !configurando && m.id === seleccionado;
+          const activo = seccion === "datos" && m.id === seleccionado;
           return (
             <button
               key={m.id}
@@ -663,7 +733,11 @@ function BarraLateral({
    Gestor
    ============================================================ */
 
-type Vista = { tipo: "datos" } | { tipo: "modulos" } | { tipo: "campos"; modulo: Modulo };
+type Vista =
+  | { tipo: "dashboard" }
+  | { tipo: "datos" }
+  | { tipo: "modulos" }
+  | { tipo: "campos"; modulo: Modulo };
 
 function Gestor({ usuario, negocio }: { usuario: Usuario; negocio: NegocioGuardado }) {
   const navigate = useNavigate();
@@ -672,7 +746,8 @@ function Gestor({ usuario, negocio }: { usuario: Usuario; negocio: NegocioGuarda
   const [seleccionado, setSeleccionado] = useState<number | null>(null);
   const [menuAbierto, setMenuAbierto] = useState(false);
   const [intento, setIntento] = useState(0);
-  const [vista, setVista] = useState<Vista>({ tipo: "datos" });
+  // Al entrar se ve el Dashboard.
+  const [vista, setVista] = useState<Vista>({ tipo: "dashboard" });
 
   const salir = () => {
     cerrarSesion();
@@ -706,6 +781,7 @@ function Gestor({ usuario, negocio }: { usuario: Usuario; negocio: NegocioGuarda
   }, [intento, navigate]);
 
   const modulo = modulos?.find((m) => m.id === seleccionado) ?? null;
+  const movimientos = modulos?.find((m) => m.predefinido === "movimientos") ?? null;
 
   const elegir = (id: number) => {
     setSeleccionado(id);
@@ -726,7 +802,13 @@ function Gestor({ usuario, negocio }: { usuario: Usuario; negocio: NegocioGuarda
       seleccionado={seleccionado}
       onElegir={elegir}
       onConfigurar={configurar}
-      configurando={vista.tipo !== "datos"}
+      onDashboard={() => {
+        setVista({ tipo: "dashboard" });
+        setMenuAbierto(false);
+      }}
+      seccion={
+        vista.tipo === "dashboard" ? "dashboard" : vista.tipo === "datos" ? "datos" : "configurar"
+      }
       onSalir={salir}
     />
   );
@@ -737,6 +819,17 @@ function Gestor({ usuario, negocio }: { usuario: Usuario; negocio: NegocioGuarda
     "--negocio-sec": negocio.colorSecundario,
     "--negocio-sec-fg": textoSobre(negocio.colorSecundario),
   } as CSSProperties;
+
+  // Las ventanas (modales) se dibujan fuera de este contenedor: se copian los colores en <html>.
+  useEffect(() => {
+    const raiz = document.documentElement.style;
+    const valores = coloresNegocio as Record<string, string>;
+    for (const [k, v] of Object.entries(valores)) raiz.setProperty(k, v);
+    return () => {
+      for (const k of Object.keys(valores)) raiz.removeProperty(k);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [negocio.colorPrimario, negocio.colorSecundario]);
 
   return (
     <div className="min-h-screen bg-background" style={coloresNegocio}>
@@ -815,6 +908,14 @@ function Gestor({ usuario, negocio }: { usuario: Usuario; negocio: NegocioGuarda
           </div>
         )}
 
+        {vista.tipo === "dashboard" && !errorModulos && modulos !== null && (
+          <Suspense
+            fallback={<p className="px-6 py-10 text-sm text-muted-foreground">Cargando…</p>}
+          >
+            <Dashboard negocio={negocio} modulos={modulos} onSesionVencida={salir} />
+          </Suspense>
+        )}
+
         {vista.tipo === "modulos" && (
           <ConfigModulos
             negocio={negocio}
@@ -855,6 +956,7 @@ function Gestor({ usuario, negocio }: { usuario: Usuario; negocio: NegocioGuarda
                   ? usuario.tipo === "DUENO"
                   : puedeEn(usuario, modulo.id, "eliminar"),
             }}
+            moverStock={!!movimientos && puedeEn(usuario, movimientos.id, "crear")}
             onSesionVencida={salir}
           />
         )}

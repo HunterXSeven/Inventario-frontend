@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cerrarSesion } from "@/lib/auth";
-import { abrir } from "@/test/ayudas";
+import { abrir, abrirPanel } from "@/test/ayudas";
 
 const sistema = {
   idsistema: 7,
@@ -78,7 +78,7 @@ describe("Gestor de inventario", () => {
     window.localStorage.setItem("cuadrastock:token", "T");
     simularBackend("DUENO", 7);
 
-    abrir("/panel");
+    await abrirPanel();
 
     expect(await screen.findByText("Cemento Sol")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Ventas/ })).toBeInTheDocument();
@@ -91,7 +91,7 @@ describe("Gestor de inventario", () => {
   it("al cambiar de módulo carga sus datos (vacío en ventas)", async () => {
     window.localStorage.setItem("cuadrastock:token", "T");
     simularBackend("DUENO", 7);
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento Sol");
 
     fireEvent.click(screen.getByRole("button", { name: /Ventas/ }));
@@ -103,7 +103,7 @@ describe("Gestor de inventario", () => {
     window.localStorage.setItem("cuadrastock:token", "T");
     simularBackend("PERSONAL", 7);
 
-    abrir("/panel");
+    await abrirPanel();
 
     await screen.findByText("Cemento Sol");
     expect(screen.queryByRole("button", { name: /Configurar/ })).not.toBeInTheDocument();

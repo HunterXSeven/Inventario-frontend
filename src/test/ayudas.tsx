@@ -6,7 +6,7 @@ import {
   createRoute,
   createRouter,
 } from "@tanstack/react-router";
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 
 import { Route as RutaPanel } from "@/routes/panel";
 import { Route as RutaSistemas } from "@/routes/sistemas";
@@ -30,5 +30,17 @@ export function abrir(ruta: string) {
     history: createMemoryHistory({ initialEntries: [ruta] }),
   });
   render(<RouterProvider router={router as never} />);
+  return router;
+}
+
+/**
+ * Abre /panel y entra al primer módulo del menú. Al iniciar, el panel muestra
+ * el Dashboard; las pruebas de los módulos empiezan desde la tabla del primero.
+ */
+export async function abrirPanel() {
+  const router = abrir("/panel");
+  const menu = await screen.findByRole("navigation", { name: "Módulos" });
+  const [primero] = await within(menu).findAllByRole("button");
+  fireEvent.click(primero as HTMLElement);
   return router;
 }

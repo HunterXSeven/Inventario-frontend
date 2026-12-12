@@ -1,4 +1,6 @@
 import { EntradaContrasena, ReglasContrasena } from "@/components/gestor/EntradaContrasena";
+import { FormMovimiento } from "@/components/gestor/AgregarRegistro";
+import { Ventana } from "@/components/gestor/Ventana";
 import { validarConfirmacion } from "@/lib/contrasena";
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -36,7 +38,8 @@ import { claveCampo, datosDeRegistro, validarProducto, validarRegistro } from "@
 import type { Valores } from "@/lib/registros";
 
 /** Lo que se puede hacer con una fila ya creada. */
-export type TipoAccion = "editar" | "eliminar" | "clave" | "permisos" | "detalle" | "historial";
+export type TipoAccion =
+  "editar" | "eliminar" | "clave" | "permisos" | "detalle" | "historial" | "movimiento";
 
 export interface AccionEnFila {
   tipo: TipoAccion;
@@ -63,6 +66,17 @@ const TITULOS: Record<TipoAccion, string> = {
   permisos: "Permisos de",
   detalle: "Detalle de la venta",
   historial: "Historial de",
+  movimiento: "Registrar movimiento de",
+};
+
+const ANCHO: Record<TipoAccion, "sm" | "md" | "lg" | "xl"> = {
+  editar: "lg",
+  eliminar: "sm",
+  clave: "lg",
+  permisos: "lg",
+  detalle: "lg",
+  historial: "lg",
+  movimiento: "md",
 };
 
 export function PanelAccion({
@@ -117,6 +131,20 @@ export function PanelAccion({
         />
       );
       break;
+    case "movimiento":
+      contenido = (
+        <FormMovimiento
+          producto={{
+            id: accion.fila.id,
+            nombre,
+            stock:
+              typeof accion.fila.celdas["stock"] === "number" ? accion.fila.celdas["stock"] : null,
+          }}
+          onListo={() => onListo(`Movimiento de ${nombre} registrado.`)}
+          {...comunes}
+        />
+      );
+      break;
     case "permisos":
       contenido = (
         <FormPermisos
@@ -155,12 +183,13 @@ export function PanelAccion({
   }
 
   return (
-    <div className="border-t border-border bg-muted/20 px-4 py-5 sm:px-6">
-      <h2 className="text-base font-semibold text-foreground">
-        {TITULOS[accion.tipo]} {nombre}
-      </h2>
-      <div className="mt-4">{contenido}</div>
-    </div>
+    <Ventana
+      titulo={`${TITULOS[accion.tipo]} ${nombre}`}
+      ancho={ANCHO[accion.tipo]}
+      onCerrar={onCancelar}
+    >
+      {contenido}
+    </Ventana>
   );
 }
 

@@ -140,13 +140,28 @@ export async function listarModulos(): Promise<Modulo[]> {
   }));
 }
 
+/**
+ * Nombre con el que se muestra un campo. El código del producto se guarda en la
+ * columna codigoQR, pero se presenta como "Código de barras" mientras el dueño no
+ * le haya puesto otro nombre.
+ */
+export function nombreDeCampo(columna: string | null, nombre: string): string {
+  if (columna?.toLowerCase() !== "codigoqr") return nombre;
+  const n = nombre
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  return /^codigo( qr)?$|^qr$|^codigo url$|^url$/.test(n) ? "Código de barras" : nombre;
+}
+
 /** Campos visibles de un módulo, en el orden configurado. */
 export async function listarCampos(idmodulo: number): Promise<Campo[]> {
   const lista = await api<CampoApi[]>(`/modulos/${idmodulo}/campos`);
   return lista
     .map((c) => ({
       id: c.idcampo,
-      nombre: c.nombrecampo,
+      nombre: nombreDeCampo(c.columna, c.nombrecampo),
       tipo: c.tipocampo,
       columna: c.columna,
       orden: c.orden ?? 0,
@@ -205,13 +220,15 @@ export interface Consulta {
   hasta?: string;
   /** Productos con stock en el mínimo o por debajo. */
   stockBajo?: boolean;
+  /** Productos: busca por nombre (o código de barras) mientras se escribe. */
+  texto?: string;
   filtro?: FiltroCampo | null;
 }
 
 export const sinConsulta: Consulta = {};
 
 export const hayConsulta = (c: Consulta): boolean =>
-  !!c.desde || !!c.hasta || !!c.stockBajo || !!c.filtro;
+  !!c.desde || !!c.hasta || !!c.stockBajo || !!c.filtro || !!c.texto?.trim();
 
 function conFechas(base: string, c: Consulta): string {
   const extra = [c.desde ? `desde=${c.desde}` : "", c.hasta ? `hasta=${c.hasta}` : ""]
@@ -253,12 +270,55 @@ function pagina<T>(
   };
 }
 
+/** Texto sin tildes ni mayúsculas, para comparar búsquedas. */
+export const normalizar = (t: string) =>
+  t
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+
+/** Todos los productos del sistema (el backend entrega como máximo 100 por página). */
+async function todosLosProductos(): Promise<ProductoApi[]> {
+  const lista: ProductoApi[] = [];
+  let numero = 0;
+  let paginas = 1;
+  while (numero < paginas && numero < 50) {
+    const p = await api<PaginaApi<ProductoApi>>(`/productos?pagina=${numero}&tamano=100`);
+    lista.push(...p.contenido);
+    paginas = p.paginas;
+    numero += 1;
+  }
+  return lista;
+}
+
+/** ¿El producto coincide con lo buscado? Por nombre (contiene) o por código de barras. */
+export function coincideProducto(p: Record<string, unknown>, texto: string): boolean {
+  const t = normalizar(texto);
+  if (!t) return true;
+  const n = p["nombreproducto"];
+  const c = p["codigoqr"];
+  const nombre = typeof n === "string" ? normalizar(n) : "";
+  const codigo = typeof c === "string" ? normalizar(c) : "";
+  return nombre.includes(t) || (codigo !== "" && codigo.includes(t));
+}
+
+/**
+ * Guarda la lista completa de productos mientras se busca, para no pedirla en
+ * cada letra. Se vacía cuando cambian los datos.
+ */
+export interface CacheProductos {
+  todos?: Promise<ProductoApi[]>;
+  stockBajo?: Promise<ProductoApi[]>;
+}
+
 /** Carga una página de datos del módulo, ya lista para dibujar como tabla. */
 export async function cargarTabla(
   modulo: Modulo,
   campos: Campo[],
   numeroPagina: number,
   extra: Consulta = sinConsulta,
+  cache: CacheProductos = {},
 ): Promise<TablaDatos> {
   switch (modulo.predefinido) {
     case "productos": {
@@ -267,6 +327,39 @@ export async function cargarTabla(
         celdas: x,
         alerta: x.stock !== null && x.stockminimo !== null && x.stock <= x.stockminimo,
       });
+      const texto = extra.texto?.trim() ?? "";
+      if (texto) {
+        // Búsqueda: se filtra en el navegador y se pagina aquí mismo.
+        const fuente = extra.stockBajo
+          ? (cache.stockBajo ??= api<ProductoApi[]>("/productos/stockbajo"))
+          : (cache.todos ??= todosLosProductos());
+        let lista: ProductoApi[];
+        try {
+          lista = await fuente;
+        } catch (e) {
+          // Si falló, la próxima letra vuelve a intentarlo.
+          if (extra.stockBajo) delete cache.stockBajo;
+          else delete cache.todos;
+          throw e;
+        }
+        const filtrados = lista
+          .filter((p) => coincideProducto(p, texto))
+          .sort((a, b) =>
+            String(a["nombreproducto"] ?? "").localeCompare(
+              String(b["nombreproducto"] ?? ""),
+              "es",
+            ),
+          );
+        const paginas = Math.max(1, Math.ceil(filtrados.length / TAMANO_PAGINA));
+        const actual = Math.min(numeroPagina, paginas - 1);
+        return {
+          columnas: columnasDeCampos(campos, true),
+          filas: filtrados.slice(actual * TAMANO_PAGINA, (actual + 1) * TAMANO_PAGINA).map(aFila),
+          pagina: actual,
+          paginas,
+          total: filtrados.length,
+        };
+      }
       if (extra.stockBajo) {
         // El backend devuelve esta lista completa, sin paginar.
         const lista = await api<ProductoApi[]>("/productos/stockbajo");
@@ -419,5 +512,7 @@ export function formatearCelda(tipo: TipoColumna, valor: unknown): string {
 }
 
 export function mensajeDeError(e: unknown): string {
-  return e instanceof ApiError ? e.message : "Ocurrió un error inesperado. Inténtalo de nuevo.";
+  return e instanceof ApiError
+    ? e.message.replace(/código QR/gi, "código de barras")
+    : "Ocurrió un error inesperado. Inténtalo de nuevo.";
 }

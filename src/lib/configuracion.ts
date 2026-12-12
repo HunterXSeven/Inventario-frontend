@@ -1,5 +1,6 @@
 import { api } from "@/lib/api";
 import type { Modulo, Predefinido, TipoCampo } from "@/lib/gestor";
+import { nombreDeCampo } from "@/lib/gestor";
 
 /**
  * Configuración del sistema (solo el dueño): módulos y campos.
@@ -75,7 +76,7 @@ const aModulo = (m: ModuloApi): Modulo => ({
 
 const aCampo = (c: CampoApi): CampoConfig => ({
   id: c.idcampo,
-  nombre: c.nombrecampo,
+  nombre: nombreDeCampo(c.columna, c.nombrecampo),
   tipo: c.tipocampo,
   columna: c.columna,
   ocultable: c.ocultable,

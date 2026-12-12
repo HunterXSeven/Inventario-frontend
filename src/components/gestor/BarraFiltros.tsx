@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Search } from "lucide-react";
 import type { ReactNode } from "react";
 import type { FormEvent } from "react";
 import { cn } from "@/lib/utils";
@@ -48,10 +49,16 @@ export function BarraFiltros({
     case "productos":
       return (
         <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
+          <BuscadorProductos consulta={consulta} onCambiar={onCambiar} />
           <button
             type="button"
             aria-pressed={!!consulta.stockBajo}
-            onClick={() => onCambiar(consulta.stockBajo ? sinConsulta : { stockBajo: true })}
+            onClick={() =>
+              onCambiar({
+                ...(consulta.texto ? { texto: consulta.texto } : {}),
+                ...(consulta.stockBajo ? {} : { stockBajo: true }),
+              })
+            }
             className={cn(
               claseBoton,
               consulta.stockBajo && "border-destructive/50 bg-destructive/10 text-destructive",
@@ -84,6 +91,49 @@ export function BarraFiltros({
         />
       );
   }
+}
+
+/* ------------------------------------------------------------
+   Productos: buscador por nombre (busca mientras se escribe)
+   ------------------------------------------------------------ */
+
+function BuscadorProductos({
+  consulta,
+  onCambiar,
+}: {
+  consulta: Consulta;
+  onCambiar: (c: Consulta) => void;
+}) {
+  const [texto, setTexto] = useState(consulta.texto ?? "");
+
+  // Espera a que se deje de escribir un momento antes de buscar.
+  useEffect(() => {
+    if (texto.trim() === (consulta.texto ?? "").trim()) return;
+    const t = setTimeout(() => {
+      const limpio = texto.trim();
+      onCambiar({
+        ...(consulta.stockBajo ? { stockBajo: true } : {}),
+        ...(limpio ? { texto: limpio } : {}),
+      });
+    }, 250);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [texto]);
+
+  return (
+    <div className="relative w-full sm:w-72">
+      <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+      <input
+        type="search"
+        aria-label="Buscar producto"
+        placeholder="Buscar por nombre o código…"
+        autoComplete="off"
+        value={texto}
+        onChange={(e) => setTexto(e.target.value)}
+        className={cn(claseInput, "pl-9")}
+      />
+    </div>
+  );
 }
 
 /* ------------------------------------------------------------

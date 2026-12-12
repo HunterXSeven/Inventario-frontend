@@ -18,6 +18,8 @@ export interface OpcionProducto {
   nombre: string;
   precio: number | null;
   stock: number | null;
+  /** Código de barras (columna codigoqr). */
+  codigo?: string | null;
 }
 
 export type TipoMovimiento = "Entrada" | "Salida" | "Ajuste";
@@ -147,6 +149,7 @@ interface ProductoApi {
   nombreproducto: string;
   precio: number | null;
   stock: number | null;
+  codigoqr?: string | null;
 }
 
 interface PaginaApi<T> {
@@ -167,6 +170,7 @@ export async function listarProductosParaElegir(): Promise<OpcionProducto[]> {
         nombre: p.nombreproducto,
         precio: p.precio,
         stock: p.stock,
+        codigo: p.codigoqr ?? null,
       });
     }
     paginas = r.paginas;
@@ -238,6 +242,81 @@ export function validarVenta(cliente: string, lineas: LineaVenta[]): Validacion 
   }
   return { ok: true };
 }
+
+/** Revisa que ninguna línea pida más unidades de las que hay en stock. */
+export function validarStock(lineas: LineaVenta[], productos: OpcionProducto[]): Validacion {
+  for (const l of lineas) {
+    const p = productos.find((x) => String(x.id) === l.idproducto);
+    const n = aNumero(l.cantidad);
+    if (p && p.stock !== null && n !== null && n > p.stock)
+      return {
+        ok: false,
+        error: `Solo hay ${p.stock} ${p.stock === 1 ? "unidad" : "unidades"} de ${p.nombre} en stock.`,
+      };
+  }
+  return { ok: true };
+}
+
+/**
+ * Productos que coinciden con lo escrito en el buscador de la venta.
+ * Primero el que tiene exactamente ese código de barras, luego los que empiezan
+ * con el texto y al final los que lo contienen.
+ */
+export function buscarProductos(
+  lista: OpcionProducto[],
+  texto: string,
+  maximo = 8,
+): OpcionProducto[] {
+  const t = normalizarTexto(texto);
+  if (!t) return [];
+  const puntaje = (p: OpcionProducto) => {
+    const codigo = normalizarTexto(p.codigo ?? "");
+    const nombre = normalizarTexto(p.nombre);
+    if (codigo && codigo === t) return 0;
+    if (nombre.startsWith(t)) return 1;
+    if (nombre.split(/\s+/).some((palabra) => palabra.startsWith(t))) return 2;
+    if (nombre.includes(t)) return 3;
+    if (codigo && codigo.includes(t)) return 4;
+    return -1;
+  };
+  return lista
+    .map((p) => ({ p, n: puntaje(p) }))
+    .filter((x) => x.n >= 0)
+    .sort((a, b) => a.n - b.n || a.p.nombre.localeCompare(b.p.nombre, "es"))
+    .slice(0, maximo)
+    .map((x) => x.p);
+}
+
+/** Producto cuyo código de barras es exactamente el texto (lo que deja una lectora). */
+export function porCodigo(lista: OpcionProducto[], texto: string): OpcionProducto | null {
+  const t = normalizarTexto(texto);
+  if (!t) return null;
+  return lista.find((p) => !!p.codigo && normalizarTexto(p.codigo) === t) ?? null;
+}
+
+/**
+ * Suma `cantidad` unidades del producto a la venta: si ya está en la lista,
+ * aumenta su cantidad; si no, agrega una línea nueva al final.
+ */
+export function sumarALinea(
+  lineas: LineaVenta[],
+  idproducto: number,
+  cantidad: number,
+): LineaVenta[] {
+  const id = String(idproducto);
+  const actual = lineas.find((l) => l.idproducto === id);
+  if (!actual) return [...lineas, { idproducto: id, cantidad: String(cantidad) }];
+  return lineas.map((l) =>
+    l.idproducto === id ? { ...l, cantidad: String((aNumero(l.cantidad) ?? 0) + cantidad) } : l,
+  );
+}
+
+const normalizarTexto = (t: string) =>
+  t
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
 
 /** Total aproximado con los precios actuales (el definitivo lo calcula la base de datos). */
 export function totalEstimado(lineas: LineaVenta[], productos: OpcionProducto[]): number {

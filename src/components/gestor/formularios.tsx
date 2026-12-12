@@ -66,16 +66,19 @@ export function useEnvio({ onListo, onSesionVencida }: PropsForm) {
   return { error, enviando, enviar };
 }
 
-export function Botones({ enviando, onCancelar }: { enviando: boolean; onCancelar: () => void }) {
+export function Botones({
+  enviando,
+  onCancelar,
+  texto = "Guardar",
+  deshabilitado = false,
+}: {
+  enviando: boolean;
+  onCancelar: () => void;
+  texto?: string;
+  deshabilitado?: boolean;
+}) {
   return (
-    <div className="flex flex-wrap items-center gap-3 pt-2">
-      <button
-        type="submit"
-        disabled={enviando}
-        className="rounded-full bg-sec px-6 py-2.5 text-sm font-semibold text-sec-fg shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0"
-      >
-        {enviando ? "Guardando…" : "Guardar"}
-      </button>
+    <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
       <button
         type="button"
         onClick={onCancelar}
@@ -83,6 +86,13 @@ export function Botones({ enviando, onCancelar }: { enviando: boolean; onCancela
         className="rounded-full border border-border bg-card px-6 py-2.5 text-sm font-semibold text-foreground transition-colors hover:border-primary/40 disabled:opacity-60"
       >
         Cancelar
+      </button>
+      <button
+        type="submit"
+        disabled={enviando || deshabilitado}
+        className="rounded-full bg-sec px-6 py-2.5 text-sm font-semibold text-sec-fg shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0"
+      >
+        {enviando ? "Guardando…" : texto}
       </button>
     </div>
   );
@@ -109,6 +119,7 @@ export function CampoEntrada({
         : campo.tipo === "imagen"
           ? "url"
           : "text";
+  const esCodigo = campo.columna?.toLowerCase() === "codigoqr";
   const paso =
     campo.tipo === "decimal" || campo.columna === "precio"
       ? "0.01"
@@ -123,7 +134,16 @@ export function CampoEntrada({
         step={paso}
         min={tipo === "number" && campo.columna !== null ? 0 : undefined}
         inputMode={tipo === "number" ? "decimal" : undefined}
-        placeholder={campo.tipo === "imagen" ? "https://…" : undefined}
+        placeholder={
+          campo.tipo === "imagen"
+            ? "https://…"
+            : esCodigo
+              ? "Escanea o escribe el código"
+              : undefined
+        }
+        autoComplete={esCodigo ? "off" : undefined}
+        // La lectora de códigos escribe el código y pulsa Enter: aquí no debe enviar el formulario.
+        onKeyDown={esCodigo ? (e) => e.key === "Enter" && e.preventDefault() : undefined}
         value={valor}
         disabled={bloqueado}
         onChange={(e) => onCambio(e.target.value)}

@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cerrarSesion } from "@/lib/auth";
-import { abrir } from "@/test/ayudas";
+import { abrir, abrirPanel } from "@/test/ayudas";
 
 const sistema = {
   idsistema: 7,
@@ -64,7 +64,14 @@ const pagina = (contenido: unknown[]) => ({
   paginas: 1,
 });
 
-const producto = { idproducto: 1, nombreproducto: "Cemento", precio: 10, stock: 5, stockminimo: 1 };
+const producto = {
+  idproducto: 1,
+  nombreproducto: "Cemento",
+  precio: 10,
+  stock: 5,
+  stockminimo: 1,
+  codigoqr: "7750001",
+};
 
 /** Backend simulado que además anota los POST recibidos. */
 function simular(opciones: { tipo?: "DUENO" | "PERSONAL"; permisos?: unknown[] } = {}) {
@@ -165,7 +172,7 @@ beforeEach(() => {
 describe("Agregar registros", () => {
   it("agrega un producto con Stock como stock inicial y recarga la tabla", async () => {
     const posts = simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
 
     fireEvent.click(screen.getByRole("button", { name: /Agregar registro/ }));
@@ -182,7 +189,7 @@ describe("Agregar registros", () => {
 
   it("agrega un producto y sube su imagen con el id recién creado", async () => {
     const posts = simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
 
     fireEvent.click(screen.getByRole("button", { name: /Agregar registro/ }));
@@ -201,7 +208,7 @@ describe("Agregar registros", () => {
 
   it("rechaza una imagen que no es JPG, PNG o WebP", async () => {
     simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
 
     fireEvent.click(screen.getByRole("button", { name: /Agregar registro/ }));
@@ -213,7 +220,7 @@ describe("Agregar registros", () => {
 
   it("no envía nada si falta el nombre y avisa", async () => {
     const posts = simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
 
     fireEvent.click(screen.getByRole("button", { name: /Agregar registro/ }));
@@ -225,16 +232,17 @@ describe("Agregar registros", () => {
 
   it("registra una venta con sus líneas", async () => {
     const posts = simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
     fireEvent.click(screen.getByRole("button", { name: /Ventas/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Agregar registro/ }));
 
-    const selector = await screen.findByLabelText("Producto 1");
-    fireEvent.change(selector, { target: { value: "1" } });
-    fireEvent.change(screen.getByLabelText("Cantidad 1"), { target: { value: "2" } });
-    expect(screen.getByText("S/ 20.00", { selector: "span" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    const buscador = await screen.findByRole("combobox", { name: "Buscar producto" });
+    fireEvent.change(buscador, { target: { value: "cem" } });
+    fireEvent.mouseDown(await screen.findByRole("option", { name: /Cemento/ }));
+    fireEvent.change(screen.getByLabelText("Cantidad de Cemento"), { target: { value: "2" } });
+    expect(screen.getAllByText("S/ 20.00").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Registrar venta" }));
 
     expect(await screen.findByText("Venta registrada.")).toBeInTheDocument();
     expect(posts).toEqual([
@@ -242,9 +250,48 @@ describe("Agregar registros", () => {
     ]);
   });
 
+  it("en la venta, el mismo producto suma su cantidad y Enter con el código lo agrega", async () => {
+    const posts = simular();
+    await abrirPanel();
+    await screen.findByText("Cemento");
+    fireEvent.click(screen.getByRole("button", { name: /Ventas/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Agregar registro/ }));
+
+    const buscador = await screen.findByRole("combobox", { name: "Buscar producto" });
+    // Lectora de códigos: escribe el código y pulsa Enter.
+    fireEvent.change(buscador, { target: { value: "7750001" } });
+    fireEvent.keyDown(buscador, { key: "Enter" });
+    fireEvent.change(buscador, { target: { value: "7750001" } });
+    fireEvent.keyDown(buscador, { key: "Enter" });
+
+    expect(screen.getByLabelText("Cantidad de Cemento")).toHaveValue(2);
+    expect(screen.getAllByRole("row")).toHaveLength(2); // encabezado + una sola línea
+
+    fireEvent.click(screen.getByRole("button", { name: "Registrar venta" }));
+    await screen.findByText("Venta registrada.");
+    expect(posts[0]?.cuerpo).toEqual({ items: [{ idproducto: 1, cantidad: 2 }] });
+  });
+
+  it("en la venta, no deja agregar más unidades que el stock", async () => {
+    const posts = simular();
+    await abrirPanel();
+    await screen.findByText("Cemento");
+    fireEvent.click(screen.getByRole("button", { name: /Ventas/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Agregar registro/ }));
+
+    const buscador = await screen.findByRole("combobox", { name: "Buscar producto" });
+    fireEvent.change(buscador, { target: { value: "Cemento" } });
+    fireEvent.change(screen.getByLabelText("Cantidad a agregar"), { target: { value: "6" } });
+    fireEvent.click(screen.getByRole("button", { name: "Agregar" }));
+
+    expect(await screen.findByText(/Solo hay 5 unidades de Cemento/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Cantidad de Cemento")).not.toBeInTheDocument();
+    expect(posts).toEqual([]);
+  });
+
   it("registra un movimiento", async () => {
     const posts = simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
     fireEvent.click(screen.getByRole("button", { name: /Movimientos/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Agregar registro/ }));
@@ -266,7 +313,7 @@ describe("Agregar registros", () => {
 
   it("en un módulo personalizado envía los valores por id de campo", async () => {
     const posts = simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
     fireEvent.click(screen.getByRole("button", { name: /Proveedores/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Agregar registro/ }));
@@ -289,7 +336,7 @@ describe("Agregar registros", () => {
         ? new Response(JSON.stringify({ mensaje: "Stock insuficiente" }), { status: 400 })
         : original(url, init),
     );
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
     fireEvent.click(screen.getByRole("button", { name: /Agregar registro/ }));
     fireEvent.change(screen.getByLabelText(/^Nombre/), { target: { value: "X" } });
@@ -301,7 +348,7 @@ describe("Agregar registros", () => {
 
   it("registra un empleado y guarda sus permisos respetando 'ver'", async () => {
     const posts = simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
     fireEvent.click(screen.getByRole("button", { name: /Personal/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Agregar registro/ }));
@@ -351,7 +398,7 @@ describe("Agregar registros", () => {
 
   it("quitar 'Ver' desmarca el resto de permisos del módulo", async () => {
     simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
     fireEvent.click(screen.getByRole("button", { name: /Personal/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Agregar registro/ }));
@@ -364,7 +411,7 @@ describe("Agregar registros", () => {
 
   it("valida correo y contraseña antes de enviar", async () => {
     const posts = simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
     fireEvent.click(screen.getByRole("button", { name: /Personal/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Agregar registro/ }));
@@ -383,7 +430,7 @@ describe("Agregar registros", () => {
 
   it("al crear personal exige mayúscula, minúscula y número, y que la confirmación coincida", async () => {
     const posts = simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
     fireEvent.click(screen.getByRole("button", { name: "Personal" }));
     fireEvent.click(await screen.findByRole("button", { name: /Agregar registro/ }));
@@ -405,7 +452,7 @@ describe("Agregar registros", () => {
 
   it("el ojo muestra y oculta lo que se escribe en la contraseña", async () => {
     simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
     fireEvent.click(screen.getByRole("button", { name: "Personal" }));
     fireEvent.click(await screen.findByRole("button", { name: /Agregar registro/ }));
@@ -427,7 +474,7 @@ describe("Agregar registros", () => {
         return new Response(JSON.stringify({ mensaje: "Módulo inexistente." }), { status: 400 });
       return original(url, init);
     });
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
     fireEvent.click(screen.getByRole("button", { name: /Personal/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Agregar registro/ }));
@@ -449,7 +496,7 @@ describe("Agregar registros", () => {
 
   it("el personal nunca ve 'Agregar registro' en el módulo Personal", async () => {
     simular({ tipo: "PERSONAL", permisos: [] });
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
     expect(screen.queryByRole("button", { name: /Agregar registro/ })).not.toBeInTheDocument();
   });
@@ -478,7 +525,7 @@ describe("Agregar registros", () => {
         },
       ],
     });
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
     expect(screen.queryByRole("button", { name: /Agregar registro/ })).not.toBeInTheDocument();
 
@@ -506,7 +553,7 @@ describe("Agregar registros", () => {
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) =>
       url.includes("tamano=100") ? new Response(null, { status: 401 }) : original(url, init),
     );
-    const router = abrir("/panel");
+    const router = await abrirPanel();
     await screen.findByText("Cemento");
     fireEvent.click(screen.getByRole("button", { name: /Ventas/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Agregar registro/ }));
@@ -537,7 +584,7 @@ describe("Editar y eliminar", () => {
 
   it("edita un producto sin tocar el stock y conserva los datos ocultos", async () => {
     const posts = simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
 
     fireEvent.click(screen.getByRole("button", { name: "Editar Cemento" }));
@@ -555,7 +602,7 @@ describe("Editar y eliminar", () => {
           stockminimo: 1,
           fechavencimiento: null,
           lote: null,
-          codigoqr: null,
+          codigoqr: "7750001", // campo oculto: se conserva
         },
       },
     ]);
@@ -563,7 +610,7 @@ describe("Editar y eliminar", () => {
 
   it("cambia la imagen de un producto al editarlo", async () => {
     const posts = simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
 
     fireEvent.click(screen.getByRole("button", { name: "Editar Cemento" }));
@@ -578,7 +625,7 @@ describe("Editar y eliminar", () => {
 
   it("elimina un producto solo tras confirmar", async () => {
     const posts = simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
 
     fireEvent.click(screen.getByRole("button", { name: "Eliminar Cemento" }));
@@ -596,7 +643,7 @@ describe("Editar y eliminar", () => {
 
   it("edita y elimina un registro de un módulo personalizado", async () => {
     const posts = simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
     fireEvent.click(screen.getByRole("button", { name: /Proveedores/ }));
 
@@ -621,7 +668,7 @@ describe("Editar y eliminar", () => {
 
   it("ventas y movimientos no ofrecen editar ni eliminar", async () => {
     simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
     fireEvent.click(screen.getByRole("button", { name: /Ventas/ }));
     await screen.findByText("Todavía no hay registros");
@@ -630,7 +677,7 @@ describe("Editar y eliminar", () => {
 
   it("edita los datos de un empleado, cambia su contraseña y lo elimina", async () => {
     const posts = simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
     fireEvent.click(screen.getByRole("button", { name: /Personal/ }));
 
@@ -669,7 +716,7 @@ describe("Editar y eliminar", () => {
 
   it("edita los permisos de un empleado y conserva los de módulos que no se muestran", async () => {
     const posts = simular();
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
     fireEvent.click(screen.getByRole("button", { name: /Personal/ }));
 
@@ -716,7 +763,7 @@ describe("Editar y eliminar", () => {
       tipo: "PERSONAL",
       permisos: [permisosDe(1, "Productos", "productos", { e: true })],
     });
-    abrir("/panel");
+    await abrirPanel();
     await screen.findByText("Cemento");
 
     expect(screen.getByRole("button", { name: "Editar Cemento" })).toBeInTheDocument();

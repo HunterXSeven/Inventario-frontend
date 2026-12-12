@@ -14,6 +14,7 @@ import {
 import { mensajeDeError } from "@/lib/gestor";
 import type { Modulo } from "@/lib/gestor";
 import { AlertaError, BotonIcono, IconoModulo, claseInput } from "@/components/gestor/comunes";
+import { Ventana, VentanaConfirmar } from "@/components/gestor/Ventana";
 
 /**
  * Configurar → lista de módulos.
@@ -100,6 +101,10 @@ export function ConfigModulos({
     }
   };
 
+  const renombrando = modulos?.find((m) => m.id === renombrandoId) ?? null;
+  const confirmando = modulos?.find((m) => m.id === confirmandoId) ?? null;
+  const hayVentana = creando || renombrando !== null || confirmando !== null;
+
   const guardarNombre = (m: Modulo) => {
     if (!nuevoNombre.trim()) {
       setError("Escribe el nombre del módulo.");
@@ -143,48 +148,81 @@ export function ConfigModulos({
         )}
       </div>
 
-      {error && (
+      {error && !hayVentana && (
         <div className="mt-6">
           <AlertaError mensaje={error} onCerrar={() => setError(null)} />
         </div>
       )}
 
       {creando && (
-        <form
-          onSubmit={(e) => void crear(e)}
-          className="mt-6 flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm"
+        <Ventana
+          titulo="Nuevo módulo"
+          ancho="sm"
+          ocupado={guardando}
+          onCerrar={() => {
+            setCreando(false);
+            setNombre("");
+            setError(null);
+          }}
         >
-          <label htmlFor="nombre-modulo" className="text-sm font-medium text-foreground">
-            Nombre del módulo
-          </label>
-          <input
+          <FormNombre
             id="nombre-modulo"
-            autoFocus
-            value={nombre}
-            maxLength={50}
-            placeholder="Ej. Clientes"
-            onChange={(e) => setNombre(e.target.value)}
-            className={cn(claseInput, "min-w-0 flex-1 sm:w-auto")}
-          />
-          <button
-            type="submit"
-            disabled={guardando}
-            className="rounded-full bg-sec px-5 py-2 text-sm font-semibold text-sec-fg disabled:opacity-60"
-          >
-            {guardando ? "Guardando…" : "Guardar"}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
+            valor={nombre}
+            onCambio={setNombre}
+            guardando={guardando}
+            error={error}
+            onGuardar={(e) => void crear(e)}
+            onCancelar={() => {
               setCreando(false);
               setNombre("");
               setError(null);
             }}
-            className="rounded-full border border-border bg-card px-5 py-2 text-sm font-semibold text-foreground"
-          >
-            Cancelar
-          </button>
-        </form>
+          />
+        </Ventana>
+      )}
+
+      {renombrando && (
+        <Ventana
+          titulo={`Renombrar ${renombrando.nombre}`}
+          ancho="sm"
+          ocupado={ocupadoId === renombrando.id}
+          onCerrar={() => {
+            setRenombrandoId(null);
+            setError(null);
+          }}
+        >
+          <FormNombre
+            id="renombrar-modulo"
+            valor={nuevoNombre}
+            onCambio={setNuevoNombre}
+            guardando={ocupadoId === renombrando.id}
+            error={error}
+            onGuardar={(e) => {
+              e.preventDefault();
+              guardarNombre(renombrando);
+            }}
+            onCancelar={() => {
+              setRenombrandoId(null);
+              setError(null);
+            }}
+          />
+        </Ventana>
+      )}
+
+      {confirmando && (
+        <VentanaConfirmar
+          titulo={`Eliminar ${confirmando.nombre}`}
+          ocupado={ocupadoId === confirmando.id}
+          error={error ? <AlertaError mensaje={error} /> : null}
+          onConfirmar={() => void accion(confirmando, () => eliminarModulo(confirmando.id))}
+          onCerrar={() => {
+            setConfirmandoId(null);
+            setError(null);
+          }}
+        >
+          ¿Eliminar el módulo <span className="font-semibold">{confirmando.nombre}</span> y todos
+          sus registros? Esta acción no se puede deshacer.
+        </VentanaConfirmar>
       )}
 
       <section className="mt-6 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
@@ -217,118 +255,116 @@ export function ConfigModulos({
                   <IconoModulo modulo={m} className="size-5" />
                 </span>
 
-                {renombrandoId === m.id ? (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      guardarNombre(m);
-                    }}
-                    className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
-                  >
-                    <input
-                      autoFocus
-                      aria-label={`Nuevo nombre de ${m.nombre}`}
-                      value={nuevoNombre}
-                      maxLength={50}
-                      onChange={(e) => setNuevoNombre(e.target.value)}
-                      className={cn(claseInput, "min-w-0 flex-1 sm:w-auto")}
-                    />
-                    <button
-                      type="submit"
-                      disabled={ocupado}
-                      className="rounded-full bg-sec px-4 py-1.5 text-sm font-semibold text-sec-fg disabled:opacity-60"
-                    >
-                      Guardar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRenombrandoId(null)}
-                      className="rounded-full border border-border bg-card px-4 py-1.5 text-sm font-semibold text-foreground"
-                    >
-                      Cancelar
-                    </button>
-                  </form>
-                ) : (
-                  <div className={cn("min-w-0 flex-1", !m.visible && "opacity-60")}>
-                    <p className="truncate font-semibold text-foreground">{m.nombre}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {esSistema ? "Predefinido" : "Personalizado"}
-                      {!m.visible && " · Oculto"}
-                    </p>
-                  </div>
-                )}
+                <div className={cn("min-w-0 flex-1", !m.visible && "opacity-60")}>
+                  <p className="truncate font-semibold text-foreground">{m.nombre}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {esSistema ? "Predefinido" : "Personalizado"}
+                    {!m.visible && " · Oculto"}
+                  </p>
+                </div>
 
-                {confirmandoId === m.id ? (
-                  <div className="flex items-center gap-2 text-sm">
-                    <span className="text-foreground">¿Eliminar {m.nombre}?</span>
-                    <button
-                      type="button"
-                      disabled={ocupado}
-                      onClick={() => void accion(m, () => eliminarModulo(m.id))}
-                      className="rounded-full bg-destructive px-4 py-1.5 font-semibold text-destructive-foreground disabled:opacity-60"
-                    >
-                      Sí, eliminar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmandoId(null)}
-                      className="rounded-full border border-border bg-card px-4 py-1.5 font-semibold text-foreground"
-                    >
-                      No
-                    </button>
-                  </div>
-                ) : renombrandoId === m.id ? null : (
-                  <div className="flex items-center gap-2">
-                    <BotonIcono
-                      titulo={`Renombrar ${m.nombre}`}
-                      disabled={ocupado}
-                      onClick={() => {
-                        setError(null);
-                        setNuevoNombre(m.nombre);
-                        setRenombrandoId(m.id);
-                      }}
-                    >
-                      <Pencil className="size-4" />
-                    </BotonIcono>
-                    <BotonIcono
-                      titulo={
-                        !m.ocultable
-                          ? "Este módulo no se puede ocultar"
-                          : m.visible
-                            ? "Ocultar módulo"
-                            : "Mostrar módulo"
-                      }
-                      disabled={!m.ocultable || ocupado}
-                      onClick={() =>
-                        void accion(m, () => cambiarVisibilidadModulo(m.id, !m.visible))
-                      }
-                    >
-                      {m.visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                    </BotonIcono>
-                    <BotonIcono
-                      titulo={
-                        esSistema ? "Los módulos predefinidos no se eliminan" : "Eliminar módulo"
-                      }
-                      disabled={esSistema || ocupado}
-                      peligro
-                      onClick={() => setConfirmandoId(m.id)}
-                    >
-                      <Trash2 className="size-4" />
-                    </BotonIcono>
-                    <BotonIcono
-                      titulo={`Campos de ${m.nombre}`}
-                      disabled={ocupado}
-                      onClick={() => onAbrirCampos(m)}
-                    >
-                      <Settings className="size-4" />
-                    </BotonIcono>
-                  </div>
-                )}
+                <div className="flex items-center gap-2">
+                  <BotonIcono
+                    titulo={`Renombrar ${m.nombre}`}
+                    disabled={ocupado}
+                    onClick={() => {
+                      setError(null);
+                      setNuevoNombre(m.nombre);
+                      setRenombrandoId(m.id);
+                    }}
+                  >
+                    <Pencil className="size-4" />
+                  </BotonIcono>
+                  <BotonIcono
+                    titulo={
+                      !m.ocultable
+                        ? "Este módulo no se puede ocultar"
+                        : m.visible
+                          ? "Ocultar módulo"
+                          : "Mostrar módulo"
+                    }
+                    disabled={!m.ocultable || ocupado}
+                    onClick={() => void accion(m, () => cambiarVisibilidadModulo(m.id, !m.visible))}
+                  >
+                    {m.visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  </BotonIcono>
+                  <BotonIcono
+                    titulo={
+                      esSistema ? "Los módulos predefinidos no se eliminan" : "Eliminar módulo"
+                    }
+                    disabled={esSistema || ocupado}
+                    peligro
+                    onClick={() => setConfirmandoId(m.id)}
+                  >
+                    <Trash2 className="size-4" />
+                  </BotonIcono>
+                  <BotonIcono
+                    titulo={`Campos de ${m.nombre}`}
+                    disabled={ocupado}
+                    onClick={() => onAbrirCampos(m)}
+                  >
+                    <Settings className="size-4" />
+                  </BotonIcono>
+                </div>
               </li>
             );
           })}
         </ul>
       </section>
     </div>
+  );
+}
+
+/** Formulario de un solo campo: el nombre de un módulo (nuevo o renombrado). */
+function FormNombre({
+  id,
+  valor,
+  onCambio,
+  guardando,
+  error,
+  onGuardar,
+  onCancelar,
+}: {
+  id: string;
+  valor: string;
+  onCambio: (v: string) => void;
+  guardando: boolean;
+  error: string | null;
+  onGuardar: (e: React.FormEvent) => void;
+  onCancelar: () => void;
+}) {
+  return (
+    <form onSubmit={onGuardar} noValidate className="space-y-4">
+      <label htmlFor={id} className="block text-sm font-medium text-foreground">
+        Nombre del módulo
+        <input
+          id={id}
+          autoFocus
+          value={valor}
+          maxLength={50}
+          placeholder="Ej. Clientes"
+          onChange={(e) => onCambio(e.target.value)}
+          className={cn(claseInput, "mt-1")}
+        />
+      </label>
+      {error && <AlertaError mensaje={error} />}
+      <div className="flex flex-wrap justify-end gap-3">
+        <button
+          type="button"
+          onClick={onCancelar}
+          disabled={guardando}
+          className="rounded-full border border-border bg-card px-6 py-2.5 text-sm font-semibold text-foreground disabled:opacity-60"
+        >
+          Cancelar
+        </button>
+        <button
+          type="submit"
+          disabled={guardando}
+          className="rounded-full bg-sec px-6 py-2.5 text-sm font-semibold text-sec-fg disabled:opacity-60"
+        >
+          {guardando ? "Guardando…" : "Guardar"}
+        </button>
+      </div>
+    </form>
   );
 }
