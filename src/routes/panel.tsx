@@ -96,13 +96,24 @@ const esNumerica = (c: ColumnaTabla) => c.tipo === "numero" || c.tipo === "diner
 function Celda({ columna, fila }: { columna: ColumnaTabla; fila: FilaTabla }) {
   const valor = fila.celdas[columna.clave];
 
-  if (columna.tipo === "imagen") {
-    return typeof valor === "string" && valor ? (
-      <img src={valor} alt="" className="size-9 rounded-md border border-border object-cover" />
-    ) : (
-      <span className="text-muted-foreground">—</span>
-    );
-  }
+    if (columna.tipo === "imagen") {
+      if (typeof valor !== "string" || !valor) {
+        return <span className="text-muted-foreground">—</span>;
+      }
+      // En la tabla se usa la versión liviana (400 px) si el backend la envía.
+      const miniatura = fila.celdas["miniatura"];
+      const src = typeof miniatura === "string" && miniatura ? miniatura : valor;
+      return (
+        <a href={valor} target="_blank" rel="noreferrer" title="Ver imagen completa">
+          <img
+            src={src}
+            alt=""
+            loading="lazy"
+            className="size-17 rounded-lg border border-border object-cover transition-transform hover:scale-105"
+          />
+        </a>
+      );
+    }
 
   if (columna.tipo === "movimiento") {
     return typeof valor === "string" ? <EtiquetaMovimiento tipo={valor} /> : <>—</>;
