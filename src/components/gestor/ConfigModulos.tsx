@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Eye, EyeOff, Pencil, Plus, Settings, Trash2 } from "lucide-react";
+import { Eye, EyeOff, FileDown, FileUp, Pencil, Plus, Settings, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/lib/api";
 import type { NegocioGuardado } from "@/lib/auth";
@@ -11,14 +11,19 @@ import {
   listarModulosConfig,
   renombrarModulo,
 } from "@/lib/configuracion";
+import { disponibilidadImportar, exportarModulo } from "@/lib/excel";
+import type { Disponibilidad } from "@/lib/excel";
 import { mensajeDeError } from "@/lib/gestor";
 import type { Modulo } from "@/lib/gestor";
 import { AlertaError, BotonIcono, IconoModulo, claseInput } from "@/components/gestor/comunes";
 import { Ventana, VentanaConfirmar } from "@/components/gestor/Ventana";
+import { ExportarPorFechas } from "@/components/gestor/ExportarExcel";
+import { ImportarExcel } from "@/components/gestor/ImportarExcel";
 
 /**
  * Configurar → lista de módulos.
- * Ojo tachado = ocultar/mostrar, tacho = eliminar, engranaje = campos del módulo.
+ * Ojo tachado = ocultar/mostrar, tacho = eliminar, engranaje = campos del módulo,
+ * y al final importar (solo módulos personalizados vacíos) y exportar a Excel.
  */
 export function ConfigModulos({
   negocio,
@@ -41,6 +46,12 @@ export function ConfigModulos({
   const [confirmandoId, setConfirmandoId] = useState<number | null>(null);
   const [renombrandoId, setRenombrandoId] = useState<number | null>(null);
   const [nuevoNombre, setNuevoNombre] = useState("");
+  // Excel
+  const [importables, setImportables] = useState<Record<number, Disponibilidad>>({});
+  const [importandoId, setImportandoId] = useState<number | null>(null);
+  const [exportandoFechasId, setExportandoFechasId] = useState<number | null>(null);
+  const [exportandoId, setExportandoId] = useState<number | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
 
   const manejarError = useCallback(
     (e: unknown) => {
@@ -52,7 +63,19 @@ export function ConfigModulos({
 
   const cargar = useCallback(async () => {
     try {
-      setModulos(await listarModulosConfig());
+      const lista = await listarModulosConfig();
+      setModulos(lista);
+      // ¿Se puede importar? Solo en módulos personalizados completamente vacíos (lo decide el backend).
+      const personalizados = lista.filter((m) => m.predefinido === null);
+      const respuestas = await Promise.all(
+        personalizados.map((m) =>
+          disponibilidadImportar(m.id).then(
+            (d) => [m.id, d] as const,
+            () => [m.id, { disponible: false, motivo: "No se pudo revisar este módulo" }] as const,
+          ),
+        ),
+      );
+      setImportables(Object.fromEntries(respuestas));
     } catch (e) {
       manejarError(e);
     }
@@ -101,6 +124,35 @@ export function ConfigModulos({
     }
   };
 
+  /** Productos, personal y módulos personalizados se exportan completos; ventas y movimientos piden fechas. */
+  const exportar = async (m: Modulo) => {
+    setAviso(null);
+    setError(null);
+    if (m.predefinido === "ventas" || m.predefinido === "movimientos") {
+      setExportandoFechasId(m.id);
+      return;
+    }
+    if (exportandoId !== null) return;
+    setExportandoId(m.id);
+    try {
+      const n = await exportarModulo(m);
+      setAviso(`Se exportaron ${n} ${n === 1 ? "fila" : "filas"} de ${m.nombre}.`);
+    } catch (e) {
+      manejarError(e);
+    } finally {
+      setExportandoId(null);
+    }
+  };
+
+  const tituloImportar = (m: Modulo): string => {
+    if (m.predefinido !== null) return "Solo se puede importar en módulos personalizados";
+    const d = importables[m.id];
+    if (!d) return "Revisando si se puede importar…";
+    return d.disponible ? `Importar Excel en ${m.nombre}` : (d.motivo ?? "No se puede importar");
+  };
+
+  const importando = modulos?.find((m) => m.id === importandoId) ?? null;
+  const exportandoFechas = modulos?.find((m) => m.id === exportandoFechasId) ?? null;
   const renombrando = modulos?.find((m) => m.id === renombrandoId) ?? null;
   const confirmando = modulos?.find((m) => m.id === confirmandoId) ?? null;
   const hayVentana = creando || renombrando !== null || confirmando !== null;
@@ -152,6 +204,41 @@ export function ConfigModulos({
         <div className="mt-6">
           <AlertaError mensaje={error} onCerrar={() => setError(null)} />
         </div>
+      )}
+
+      {aviso && (
+        <p
+          role="status"
+          className="mt-6 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm font-medium text-primary"
+        >
+          {aviso}
+        </p>
+      )}
+
+      {importando && (
+        <ImportarExcel
+          modulo={importando}
+          onCerrar={() => setImportandoId(null)}
+          onSesionVencida={onSesionVencida}
+          onListo={(mensaje) => {
+            setImportandoId(null);
+            setAviso(mensaje);
+            void cargar();
+            onCambio();
+          }}
+        />
+      )}
+
+      {exportandoFechas && (
+        <ExportarPorFechas
+          modulo={exportandoFechas}
+          onCerrar={() => setExportandoFechasId(null)}
+          onSesionVencida={onSesionVencida}
+          onListo={(mensaje) => {
+            setExportandoFechasId(null);
+            setAviso(mensaje);
+          }}
+        />
       )}
 
       {creando && (
@@ -263,7 +350,7 @@ export function ConfigModulos({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex basis-full flex-wrap items-center justify-end gap-2 sm:basis-auto">
                   <BotonIcono
                     titulo={`Renombrar ${m.nombre}`}
                     disabled={ocupado}
@@ -304,6 +391,23 @@ export function ConfigModulos({
                     onClick={() => onAbrirCampos(m)}
                   >
                     <Settings className="size-4" />
+                  </BotonIcono>
+                  <BotonIcono
+                    titulo={tituloImportar(m)}
+                    disabled={!importables[m.id]?.disponible || ocupado}
+                    onClick={() => {
+                      setAviso(null);
+                      setImportandoId(m.id);
+                    }}
+                  >
+                    <FileUp className="size-4" />
+                  </BotonIcono>
+                  <BotonIcono
+                    titulo={exportandoId === m.id ? "Exportando…" : `Exportar ${m.nombre} a Excel`}
+                    disabled={exportandoId !== null || ocupado}
+                    onClick={() => void exportar(m)}
+                  >
+                    <FileDown className={cn("size-4", exportandoId === m.id && "animate-pulse")} />
                   </BotonIcono>
                 </div>
               </li>

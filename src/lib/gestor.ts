@@ -200,7 +200,7 @@ function columnasDeCampos(campos: Campo[], usarColumna: boolean): ColumnaTabla[]
    Listados
    ------------------------------------------------------------ */
 
-const consulta = (pagina: number) => `?pagina=${pagina}&tamano=${TAMANO_PAGINA}`;
+const consulta = (pagina: number, tamano = TAMANO_PAGINA) => `?pagina=${pagina}&tamano=${tamano}`;
 
 /** Filtro por un campo de un módulo personalizado (solo campos marcados como filtrables). */
 export interface FiltroCampo {
@@ -241,10 +241,15 @@ const MINIMO = "-99999999999999";
 const MAXIMO = "99999999999999";
 
 /** Ruta del listado de un módulo personalizado, con o sin filtro por campo. */
-export function rutaRegistros(idmodulo: number, numeroPagina: number, f?: FiltroCampo | null) {
+export function rutaRegistros(
+  idmodulo: number,
+  numeroPagina: number,
+  f?: FiltroCampo | null,
+  tamano = TAMANO_PAGINA,
+) {
   const base = `/modulos/${idmodulo}/registros`;
-  if (!f) return `${base}${consulta(numeroPagina)}`;
-  const comun = `idcampo=${f.idcampo}&pagina=${numeroPagina}&tamano=${TAMANO_PAGINA}`;
+  if (!f) return `${base}${consulta(numeroPagina, tamano)}`;
+  const comun = `idcampo=${f.idcampo}&pagina=${numeroPagina}&tamano=${tamano}`;
   switch (f.tipo) {
     case "numero":
     case "decimal":
@@ -319,6 +324,8 @@ export async function cargarTabla(
   numeroPagina: number,
   extra: Consulta = sinConsulta,
   cache: CacheProductos = {},
+  /** Filas por página (el backend acepta hasta 100; la exportación pide 100). */
+  tamano: number = TAMANO_PAGINA,
 ): Promise<TablaDatos> {
   switch (modulo.predefinido) {
     case "productos": {
@@ -371,7 +378,7 @@ export async function cargarTabla(
           total: lista.length,
         };
       }
-      const p = await api<PaginaApi<ProductoApi>>(`/productos${consulta(numeroPagina)}`);
+      const p = await api<PaginaApi<ProductoApi>>(`/productos${consulta(numeroPagina, tamano)}`);
       return pagina(p, columnasDeCampos(campos, true), aFila);
     }
 
@@ -390,7 +397,7 @@ export async function cargarTabla(
 
     case "ventas": {
       const p = await api<PaginaApi<VentaApi>>(
-        conFechas(`/ventas${consulta(numeroPagina)}`, extra),
+        conFechas(`/ventas${consulta(numeroPagina, tamano)}`, extra),
       );
       const columnas: ColumnaTabla[] = [
         { clave: "numero", titulo: "N° venta", tipo: "texto" },
@@ -422,7 +429,7 @@ export async function cargarTabla(
 
     case "movimientos": {
       const p = await api<PaginaApi<MovimientoApi>>(
-        conFechas(`/movimientos${consulta(numeroPagina)}`, extra),
+        conFechas(`/movimientos${consulta(numeroPagina, tamano)}`, extra),
       );
       const columnas: ColumnaTabla[] = [
         { clave: "fecha", titulo: "Fecha", tipo: "fechahora" },
@@ -448,7 +455,7 @@ export async function cargarTabla(
     default: {
       // Módulo personalizado: los valores viven en datos["idCampo"].
       const p = await api<PaginaApi<RegistroApi>>(
-        rutaRegistros(modulo.id, numeroPagina, extra.filtro),
+        rutaRegistros(modulo.id, numeroPagina, extra.filtro, tamano),
       );
       return pagina(p, columnasDeCampos(campos, false), (r) => ({
         id: String(r.idregistro),
